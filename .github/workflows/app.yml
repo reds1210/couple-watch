@@ -1,0 +1,59 @@
+name: app
+
+# Temporary diagnostic run: learn what the xcode-27 image really offers.
+on:
+  push:
+    branches: [app]
+    paths:
+      - ".github/workflows/app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
+jobs:
+  diag:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - name: Machine
+        run: |
+          sw_vers; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string; sysctl -n vm.loadavg; df -h / | tail -1
+          ls -d /Applications/Xcode*; xcodebuild -version; xcrun --find simctl
+          xcodebuild -showsdks
+      - name: Runtimes
+        run: |
+          time xcrun simctl runtime list
+          time xcrun simctl list runtimes
+          xcrun simctl list devices available
+      - name: Device types
+        run: xcrun simctl list devicetypes | grep -E "iPhone (1[1-9]|Air|Duo|SE)|Watch"
+      - name: Create narrow phones
+        run: |
+          for r in $(xcrun simctl list runtimes -j | jq -r '.runtimes[] | select(.isAvailable and .platform=="iOS") | .identifier' | sort -u); do
+            for t in iPhone-13-mini iPhone-12-mini iPhone-SE-3rd-generation iPhone-17e iPhone-18-Pro-Max; do
+              if id=$(xcrun simctl create "t-$t" "com.apple.CoreSimulator.SimDeviceType.$t" "$r" 2>&1); then echo "OK  $r $t $id"; else echo "NO  $r $t: $id"; fi
+            done
+          done
+      - name: Generic build of an asset catalog without a 27.3 runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/t/A.xcassets/AccentColor.colorset"
+          cd "$RUNNER_TEMP/t"
+          echo '{"info":{"author":"xcode","version":1}}' > A.xcassets/Contents.json
+          echo '{"colors":[{"idiom":"universal","color":{"color-space":"srgb","components":{"red":"1","green":"0","blue":"0","alpha":"1"}}}],"info":{"author":"xcode","version":1}}' > A.xcassets/AccentColor.colorset/Contents.json
+          for x in 27.3 27.2; do
+            export DEVELOPER_DIR=/Applications/Xcode_$x.app/Contents/Developer
+            for p in watchsimulator:watch iphonesimulator:iphone watchos:watch iphoneos:iphone; do
+              s=${p%%:*}; d=${p##*:}; mkdir -p out-$x-$s
+              echo "== actool Xcode $x $s"
+              xcrun --sdk $s actool A.xcassets --compile out-$x-$s --platform $s --minimum-deployment-target 27.0 --target-device $d --accent-color AccentColor --output-partial-info-plist out-$x-$s/p.plist 2>&1 | tail -15 || true
+              ls out-$x-$s
+            done
+          done
