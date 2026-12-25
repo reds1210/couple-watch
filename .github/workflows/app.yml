@@ -1,10 +1,15 @@
 name: app
 
-# Temporary diagnostic run: learn what the xcode-27 image really offers.
 on:
   push:
-    branches: [app]
     paths:
+      - "project.yml"
+      - "project-signing.yml"
+      - "Apps/**"
+      - "Extensions/**"
+      - "Packages/CoupleCore/**"
+      - "Packages/CoupleKit/**"
+      - "scripts/**"
       - ".github/workflows/app.yml"
   workflow_dispatch:
 
@@ -16,44 +21,71 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # The image selects Xcode 27.1 by default.
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+  WATCH_SCREENS: home widgets
+  PHONE_SCREENS: home widgets
 
 jobs:
-  diag:
+  simulator:
+    name: Simulator build and screenshots
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 75
     steps:
-      - name: Machine
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Generate the project
+        run: scripts/generate-project.sh
+      - name: Build for simulators
+        id: build
+        run: scripts/build.sh simulator
+      # A booted simulator slows this runner down a lot, so nothing is compiled from here on and only one
+      # simulator runs at a time.
+      - name: Take screenshots
+        id: screenshots
+        timeout-minutes: 45
+        run: scripts/screenshot-all.sh
+      - name: Upload screenshots
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: build/screenshots/*.png
+          if-no-files-found: warn
+      - name: Upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-simulator
+          path: build/logs/*.log
+          retention-days: 7
+
+  device:
+    name: Unsigned device build
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Generate the project
+        run: scripts/generate-project.sh
+      - name: Build for devices
+        run: scripts/build.sh device
+      - name: Check the bundle layout
+        run: scripts/check-bundle.sh build/DerivedData/Build/Products/Release-iphoneos/Couple.app
+      - name: Upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-device
+          path: build/logs/*.log
+          retention-days: 7
+      - name: Extension templates (temporary)
+        if: ${{ !cancelled() }}
         run: |
-          sw_vers; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string; sysctl -n vm.loadavg; df -h / | tail -1
-          ls -d /Applications/Xcode*; xcodebuild -version; xcrun --find simctl
-          xcodebuild -showsdks
-      - name: Runtimes
-        run: |
-          time xcrun simctl runtime list
-          time xcrun simctl list runtimes
-          xcrun simctl list devices available
-      - name: Device types
-        run: xcrun simctl list devicetypes | grep -E "iPhone (1[1-9]|Air|Duo|SE)|Watch"
-      - name: Create narrow phones
-        run: |
-          for r in $(xcrun simctl list runtimes -j | jq -r '.runtimes[] | select(.isAvailable and .platform=="iOS") | .identifier' | sort -u); do
-            for t in iPhone-13-mini iPhone-12-mini iPhone-SE-3rd-generation iPhone-17e iPhone-18-Pro-Max; do
-              if id=$(xcrun simctl create "t-$t" "com.apple.CoreSimulator.SimDeviceType.$t" "$r" 2>&1); then echo "OK  $r $t $id"; else echo "NO  $r $t: $id"; fi
-            done
-          done
-      - name: Generic build of an asset catalog without a 27.3 runtime
-        run: |
-          mkdir -p "$RUNNER_TEMP/t/A.xcassets/AccentColor.colorset"
-          cd "$RUNNER_TEMP/t"
-          echo '{"info":{"author":"xcode","version":1}}' > A.xcassets/Contents.json
-          echo '{"colors":[{"idiom":"universal","color":{"color-space":"srgb","components":{"red":"1","green":"0","blue":"0","alpha":"1"}}}],"info":{"author":"xcode","version":1}}' > A.xcassets/AccentColor.colorset/Contents.json
-          for x in 27.3 27.2; do
-            export DEVELOPER_DIR=/Applications/Xcode_$x.app/Contents/Developer
-            for p in watchsimulator:watch iphonesimulator:iphone watchos:watch iphoneos:iphone; do
-              s=${p%%:*}; d=${p##*:}; mkdir -p out-$x-$s
-              echo "== actool Xcode $x $s"
-              xcrun --sdk $s actool A.xcassets --compile out-$x-$s --platform $s --minimum-deployment-target 27.0 --target-device $d --accent-color AccentColor --output-partial-info-plist out-$x-$s/p.plist 2>&1 | tail -15 || true
-              ls out-$x-$s
-            done
+          cd "$DEVELOPER_DIR/Platforms"
+          find . -name "TemplateInfo.plist" | grep -i -E "location push|notification service|widget extension|watch.*app|Background Modes" | while read -r f; do
+            echo "=========== $f"; plutil -convert xml1 -o - "$f" | head -400
           done
