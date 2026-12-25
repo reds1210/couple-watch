@@ -210,12 +210,14 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 | `touch` | touch | `{"p":[0,180,900],"re":"回覆的事件 id，可省略"}`，毫秒位移，最多 24 下、6 秒內、間隔至少 100 |
 | `beat` | message | `{"bpm":[72,73],"step":1000}`，心跳片段，最長 30 秒 |
 | `live` | touch | `{"s":"session","k":"heart"\|"hold"\|"breathe"\|"workout"}`，邀請加入即時通道 |
-| `mood` | message | `{"m":"calm","t":"選填文字，60 字內"}` |
-| `doodle` | message | `{"ar":838,"s":[{"c":0,"w":6,"p":[x,y,t]}]}`，座標 0–1000，`t` 是距開始的毫秒，點連續攤平 |
-| `voice` | message | `{"blob":"blobId","ms":5300}`，AAC 單聲道，最長 30 秒 |
+| `mood` | message | `{"m":"calm","t":"選填文字，60 字內"}`，`m` 的值見下方 |
+| `doodle` | message | `{"ar":838,"s":[{"c":0,"w":6,"p":[x,y,t]}]}`，座標 0–1000，`t` 是距開始的毫秒，點連續攤平；`c` 是 0 米白、1 紅、2 藍 |
+| `voice` | message | `{"blob":"blobId","ms":5300,"w":[12,40,88]}`，AAC 單聲道，最長 30 秒；`w` 是音量輪廓，最多 60 個 0–100 的整數，可省略 |
 | `arrive` | message | `{"place":"home","name":"家"}` |
 | `alert` | urgent | `{"k":"hr.high"\|"hr.low"\|"rhythm"\|"fall","v":132,"at":0}` |
 | `card` | message | 約會卡片，階段 5 定義 |
+
+心情 `m`：`calm` 平靜、`happy` 開心、`miss` 想你、`excited` 興奮、`relaxed` 放鬆、`focused` 專心、`tired` 累了、`nervous` 緊張、`sad` 難過、`annoyed` 煩躁、`angry` 生氣、`unwell` 不適。不認得的值顯示成沒有心情。
 
 ## 8. 即時通道內容（解密後）
 
@@ -240,19 +242,19 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 { "v":1,
   "hr":{"v":72,"at":0}, "rhr":{"v":58,"at":0}, "hrv":{"v":45,"k":"rmssd","at":0},
   "spo2":{"v":97,"at":0}, "resp":{"v":14.5,"at":0}, "temp":{"v":0.2,"at":0},
-  "sleep":{"start":0,"end":0,"core":210,"deep":62,"rem":95,"awake":12},
-  "steps":{"v":6120,"at":0}, "rings":{"move":[320,500],"ex":[20,30],"stand":[8,12],"at":0},
+  "sleep":{"start":0,"end":0,"core":258,"deep":64,"rem":110,"awake":10,"st":[["c",35],["d",42],["r",21]]},
+  "steps":{"v":6120,"at":0}, "hours":{"d":"2026-12-26","steps":[0,0,0],"at":0}, "rings":{"move":[320,500],"ex":[20,30],"stand":[8,12],"at":0},
   "noise":{"v":61,"at":0}, "light":{"v":34,"at":0} }
 ```
-`temp` 是與個人基準的差（°C）；`sleep` 的長度單位是分鐘；`noise` 是 dBA。
+`temp` 是與個人基準的差（°C）；`noise` 是 dBA。`sleep` 的長度單位是分鐘，`st` 從 `start` 起依序列出階段與分鐘數：`c` 核心、`d` 深層、`r` 快速動眼、`w` 清醒、`a` 沒有分階段的睡眠，可省略。`hours.steps` 是本人當地日期 `d` 的每小時步數，固定 24 個整數，還沒到的時段填 0；它跟著 `steps` 的分享開關。
 
 | slot | 內容 |
 |---|---|
-| `trend` | `{"v":1,"days":[{"d":"2026-12-26","sleep":412,"rhr":58,"hrv":45,"steps":6120}]}`，最多 7 天 |
-| `location` | `{"v":1,"lat":0,"lon":0,"acc":12,"at":0,"tz":"Asia/Taipei"}` |
+| `trend` | `{"v":1,"days":[{"d":"2026-12-26","hr":74,"sleep":432,"rhr":58,"hrv":48,"steps":6120,"spo2":97,"resp":14.5,"temp":0.2}]}`，最多 7 天，`hr` 是當天平均；沒有分享或沒有資料的項目省略 |
+| `location` | `{"v":1,"lat":0,"lon":0,"acc":12,"at":0}` |
 | `mood` | `{"v":1,"m":"calm","at":0}` |
 | `cycle` | `{"v":1,"last":[{"start":"2026-12-01","end":"2026-12-05"}],"next":{"start":"2026-12-29","range":3}}`，`next` 是推算 |
-| `profile` | `{"v":1,"name":"暱稱","color":3,"quiet":["23:00","07:30"]}` |
+| `profile` | `{"v":1,"name":"暱稱","tz":"Asia/Taipei","quiet":["23:00","07:30"]}`，`tz` 變了要重送；安靜時段用這個時區判斷 |
 | `shared` | `{"v":1,"since":"2024-05-20","dates":[{"id":"...","name":"...","date":"...","yearly":true}]}` |
 
 ## 10. 限制值
