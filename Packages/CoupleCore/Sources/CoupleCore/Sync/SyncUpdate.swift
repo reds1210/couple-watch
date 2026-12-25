@@ -123,7 +123,8 @@ public enum ConnectionStatus: Sendable, Hashable {
 public struct CatchUp: Sendable, Hashable {
     /// Everything new, in the same order and form as in `SyncEngine.updates()`.
     public var updates: [SyncUpdate]
-    /// False when there was too much for one pass. Another one continues where this one ended.
+    /// False when there was too much for one pass, or when the network failed in the middle. Another pass continues
+    /// where this one ended.
     public var isComplete: Bool
     /// What is still waiting in the outbox.
     public var unsentCount: Int

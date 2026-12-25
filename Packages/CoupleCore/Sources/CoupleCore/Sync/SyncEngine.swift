@@ -9,8 +9,9 @@ import Foundation
 /// try await engine.send(.touch(TouchBody(pattern: pattern)))
 /// ```
 ///
-/// Call `stop()` when the app goes to the background and `start()` when it comes back. A running engine keeps
-/// itself alive.
+/// When the app goes to the background, call `flush()` within the time that the system still grants, and then
+/// `stop()`. Without `flush()` a touch that is just being sent would wait for the next `start()`. A running engine
+/// keeps itself alive.
 ///
 /// Only one process may run the loop or call `catchUp(_:)` in `.commit` mode for a pair. An extension that shares
 /// a `FileSyncStore` with the app may use `.peek`, `send(_:)` and `flush()`. What it could not send, the app sends
@@ -531,12 +532,14 @@ public actor SyncEngine {
     /// In `.commit` mode the updates also go to the current listeners, and the outbox is sent. It is meant for
     /// background refresh inside the app. An extension must use `.peek`: it returns the same updates, but the app
     /// will still receive them itself later.
+    ///
+    /// Throws only when nothing at all could be fetched. A pass that was interrupted later is just not complete.
     public func catchUp(_ mode: CatchUpMode = .commit) async throws(APIError) -> CatchUp {
         await load()
-        do throws(APIError) {
-            var result = CatchUp(updates: [], isComplete: false, unsentCount: 0)
-            var preview = reader
-            for _ in 0..<max(1, settings.pagesPerCatchUp) {
+        var result = CatchUp(updates: [], isComplete: false, unsentCount: 0)
+        var preview = reader
+        pages: for number in 1...max(1, settings.pagesPerCatchUp) {
+            do throws(APIError) {
                 // The loop may be running as well, so `.commit` always continues from the shared position.
                 let position = mode == .commit ? reader.position : preview.position
                 let page = try await fetchEvents(after: position.seq, wait: 0, stateRev: nil)
@@ -555,22 +558,24 @@ public actor SyncEngine {
                     isBlocked = events.missingEpoch != nil
                     if let states { result.updates += preview.read(states, with: keys).updates }
                 }
-                guard !isBlocked else { break }
+                guard !isBlocked else { break pages }
                 let last = page.items.map(\.seq).max() ?? page.latest
                 result.isComplete = page.items.count < settings.pageLimit || last >= page.latest
-                if result.isComplete { break }
+                if result.isComplete { break pages }
+            } catch {
+                if mode == .commit { await stopIfNecessary(error) }
+                // The pages before this one do not come again, so the caller has to get them.
+                guard number > 1 else { throw error }
+                break pages
             }
-            if mode == .commit, !isRunning {
-                await loadNewItems()
-                await renewStoredStates()
-                await sendOnce()
-            }
-            result.unsentCount = outbox.items.count
-            return result
-        } catch {
-            if mode == .commit { await stopIfNecessary(error) }
-            throw error
         }
+        if mode == .commit, !isRunning {
+            await loadNewItems()
+            await renewStoredStates()
+            await sendOnce()
+        }
+        result.unsentCount = outbox.items.count
+        return result
     }
 
     // MARK: - Failures

@@ -843,6 +843,25 @@ private struct BrokenStore: SyncStore {
         #expect(second.partnerEvents.last?.body.noteText == "24")
     }
 
+    @Test func anInterruptedPassReturnsWhatItHas() async throws {
+        let world = World()
+        try await world.send((0..<12).map { .note("\($0)") }, from: .b)
+        var settings = SyncEngine.Settings()
+        settings.pageLimit = 5
+        for mode in [CatchUpMode.peek, .commit] {
+            await world.server.fail("GET /v1/events?after=10", .lostRequest)
+            let a = world.engine(.a, settings: settings)
+            let first = try await a.catchUp(mode)
+            #expect(first.partnerEvents.map(\.seq) == Array(1...10))
+            #expect(!first.isComplete)
+            guard mode == .commit else { continue }
+            // Those ten do not come again.
+            let second = try await a.catchUp(mode)
+            #expect(second.partnerEvents.map(\.seq) == [11, 12])
+            #expect(second.isComplete)
+        }
+    }
+
     @Test func errorsAreThrown() async throws {
         let world = World()
         let a = world.engine(.a)
