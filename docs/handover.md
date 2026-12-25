@@ -69,7 +69,9 @@
 
 之後才考慮：心電圖做成卡片、手勢傳情、一起玩水、兩人靠近一起震動。
 
-第 1 階段一定要先做的雜項：把 App 接上 `CoupleCore`；金鑰存 Keychain；`couple://` 網址與相機權限說明（配對用）；`urgent` 需要的時效性通知權限；`MORNING` 等通知文字。
+第 1 階段一定要先做的雜項：把 App 接上 `CoupleCore`；金鑰存 Keychain；`couple://` 網址與相機權限說明（配對用）；`urgent` 需要的時效性通知權限；早上合併通知的文字 `push.morning.title`、`push.morning.body`（次數用 `%@`），App 裡還沒有。
+
+到了那個階段才要決定的技術細節：語音檔的封裝用 m4a 還是 ADTS（第 4 階段）；`liveStart` 推播權杖什麼時候用（伺服器會存，還沒有地方用到）；約會卡片 `card` 的格式（第 5 階段）。
 
 ## 5. 需要主人親自做的事
 
@@ -134,8 +136,13 @@ curl -X POST https://<網址>/admin/apns-check -H "Authorization: Bearer <ADMIN_
 ```
 
 - 最後一行回 `403 MissingProviderToken`，就代表 Cloudflare 連得到 Apple，這一步不需要 Apple 帳號。
+- 接著讓假的另一半對部署好的伺服器跑一次：在 `tools/fake-partner` 執行 `COUPLE_SERVER=https://<網址> SIGNUP_CODE=<邀請碼> node main.ts selftest`。
 - 網址裡的子網域是公開的，不要用真實姓名或信箱名稱。
-- 有 Apple 帳號之後，再用同樣的方式放入 `APNS_KEY_P8`、`APNS_KEY_ID`、`APNS_TEAM_ID`、`APNS_BUNDLE_ID`。沒有它們時，推播會直接略過，其他功能照常。
+- 有 Apple 帳號之後，再用同樣的方式放入 `APNS_KEY_P8`、`APNS_KEY_ID`、`APNS_TEAM_ID`、`APNS_BUNDLE_ID`。沒有它們時，推播會直接略過，其他功能照常。這把金鑰要同時能用在 sandbox 和 production。
+
+要知道的限制：
+- 免費方案每天大約只能連線 28 小時，整個帳號合計；有人開著 App 才計算，一對情侶同時開著只算一份。這是照官方額度算的，沒有實測。上架前要換成付費方案（每月 5 美元起）。
+- 解除配對會立刻刪除資料，但 Cloudflare 的還原紀錄會保留 30 天，內容只有密文和傳送時間之類的資訊。隱私權政策要寫到這一點。
 
 ### 核心邏輯 `Packages/CoupleCore`
 

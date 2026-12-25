@@ -70,7 +70,7 @@ code = (sas 以 big-endian uint32 解讀) mod 1000000，補零到六位
 5. A 從 `GET /v1/invites/{inviteId}` 取得 `sealed`，解開得到 `K`，呼叫 `POST /v1/invites/confirm`。解不開就取消邀請。
 6. B 從同一個 GET 看到 `confirmed`，配對完成。兩邊顯示六位確認碼。
 
-`claim` 的回應遺失時可以重送，內容必須完全相同，會拿到新的憑證；內容不同就回 `409`。
+`claim` 的回應遺失時可以重送，內容必須完全相同，會拿到新的憑證；內容不同就回 `409`。邀請過期、取消或不存在時一律回 `404`。
 
 自己的手錶：手機呼叫 `POST /v1/devices` 取得手錶專用憑證，再用 WatchConnectivity 把憑證、`K`、`epoch` 傳給手錶。
 
@@ -226,7 +226,9 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 ```
 `at` 是伺服器收到這個事件的時間，用來量推播花了多久。整包超過 4096 位元組時省略 `b`，由擴充功能用 `GET /v1/events` 加 `peek=1` 取回。擴充功能解密後依內容改寫文字與 `category`，再用 `POST /v1/receipts` 回報收到。
 
-**早上的通知**：`later` 到了，把同一位收件人已到期、還沒有回條的事件（包含更早幾晚的）合併成一則，照觸碰路徑送出。`category` 是 `MORNING`，`title-loc-key` 是 `push.morning.title`，`loc-key` 是 `push.morning.body`，`loc-args` 是 `["次數"]`；`e` 是其中最新的一筆，另外加上 `"c": 次數`。擴充功能取回這一晚的事件後，一次回報全部。都有回條了就不送。
+`message` 與 `urgent` 的文字鍵值和 `category` 照同一個規則：`push.message.*` 配 `MESSAGE`，`push.urgent.*` 配 `URGENT`。
+
+**早上的通知**：`later` 到了，把同一位收件人已到期、還沒有回條的事件（包含更早幾晚的）合併成一則，照觸碰路徑送出。`category` 是 `MORNING`，`title-loc-key` 是 `push.morning.title`，`loc-key` 是 `push.morning.body`，`loc-args` 是 `["次數"]`（字串，所以 App 的文字要用 `%@`）；`e` 是其中最新的一筆，另外加上 `"c": 次數`。擴充功能取回這一晚的事件後，一次回報全部。都有回條了就不送。
 
 **收件人自己也要把關**：對方手上的 `profile` 可能是舊的，所以擴充功能在自己的安靜時段收到 `touch`、`message` 時，要改成 `interruptionLevel = .passive` 而且沒有聲音。`urgent` 不受安靜時段影響。
 
