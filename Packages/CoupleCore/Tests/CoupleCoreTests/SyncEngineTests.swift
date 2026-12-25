@@ -281,8 +281,12 @@ import Testing
 
         // A button in a widget runs in another process, and there is no network at this moment.
         func press(_ text: String) async throws -> String {
-            await world.server.fail("POST /v1/events", .lostRequest)
-            let widget = world.engine(.a, store: FileSyncStore(folder: folder))
+            let widget = SyncEngine(
+                api: CoupleAPI(
+                    baseURL: URL(string: "https://example.invalid")!, transport: ScriptedTransport([.noConnection()]),
+                    token: Fixture.token(.a)),
+                member: .a, keys: Fixture.keys(), store: FileSyncStore(folder: folder), clock: world.clock,
+                random: FixedRandomSource())
             let id = try await widget.send(.note(text))
             #expect(await widget.flush() == 1)
             return id
