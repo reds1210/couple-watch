@@ -87,6 +87,3 @@ jobs:
           name: logs-device
           path: build/logs/*.log
           retention-days: 7
-      - name: Signing dry run (temporary)
-        if: ${{ !cancelled() }}
-        run: scripts/signing/dryrun/run.sh
