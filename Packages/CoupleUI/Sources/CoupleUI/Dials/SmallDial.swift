@@ -55,18 +55,18 @@ public struct SmallDial: View {
         // Lines never get thinner than what a watch can still show.
         let unit = max(painter.geometry.unit, 0.001)
         let positions = ticks.scale.ticks
-        painter.ticks(positions.minor, length: 5.8, width: max(1.5, 0.5 / unit), color: Palette.mist)
+        painter.ticks(positions.minor, length: 5.8, width: max(1.3, 0.5 / unit), color: Palette.mist)
         painter.ticks(positions.major, length: 10.8, width: max(2.4, 1 / unit), color: Palette.cream)
         for span in sleep {
             painter.arc(
                 from: DialGeometry.angle(ofHour: span.start),
                 to: DialGeometry.angle(ofHour: span.start + span.length),
-                inset: 24.4, width: 10.3, color: Palette.rest, cap: .round
+                inset: 24.4, width: 10.6, color: Palette.rest, cap: .round
             )
         }
         if let partnerHour {
             painter.line(
-                at: DialGeometry.angle(ofHour: partnerHour), from: 63.3, to: 2.5, width: 7, color: Palette.partner, gap: 3
+                at: DialGeometry.angle(ofHour: partnerHour), from: 62.5, to: 2.9, width: 7.4, color: Palette.partner, gap: 3
             )
         }
     }

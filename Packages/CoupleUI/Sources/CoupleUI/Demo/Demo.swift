@@ -20,13 +20,13 @@ public enum Demo {
     public static let heartRateTime = MeasurementTime.moment(now.addingTimeInterval(-3 * 60))
     public static let sleepMinutes = 432
 
-    public static let sleep = HourSpan(start: 0.17, end: 7.37)
+    public static let sleep = HourSpan(start: 0.17, end: 7.4)
 
     public static let dayDial = DayDialModel(
         partnerHour: DayDialModel.hour(of: now, in: partnerTimeZone),
         myHour: DayDialModel.hour(of: now, in: myTimeZone),
         sleep: [sleep],
-        hourlySteps: [0, 0, 0, 0, 0, 0, 0, 486, 777, 291, 146, 243, 680, 340, 97, 194, 291, 437, 923, 583, 243, 292, 97, 0],
+        hourlySteps: [0, 0, 0, 0, 0, 0, 0, 301, 803, 301, 150, 251, 702, 351, 100, 201, 301, 451, 953, 602, 251, 301, 101, 0],
         marks: [
             .init(hour: 8.1, direction: .received),
             .init(hour: 12.55, direction: .received),
@@ -37,7 +37,7 @@ public enum Demo {
     )
 
     public static let weekRows: [WeekRangeRowModel] = {
-        let wokeUp = now.addingTimeInterval(-(15 * 60 + 37) * 60)
+        let wokeUp = now.addingTimeInterval(-(15 * 60 + 45) * 60)
         return [
             WeekRangeRowModel(
                 name: L10n.text("心率"), range: WeekRange(low: 62, high: 86, current: 72), value: "72", time: heartRateTime
@@ -75,8 +75,8 @@ public enum Demo {
 
     /// Loudness every half second.
     public static let voiceLevels: [Double] = [
-        0.66, 0.97, 0.59, 0.30, 0.54, 0.53, 0.10, 0.17, 0.67, 0.68, 0.42, 0.66, 0.92,
-        0.51, 0.16, 0.41, 0.52, 0.18, 0.25, 0.78, 0.81, 0.46, 0.57, 0.81, 0.42,
+        0.69, 1.00, 0.60, 0.30, 0.56, 0.54, 0.09, 0.16, 0.69, 0.70, 0.42, 0.68, 0.95,
+        0.52, 0.15, 0.41, 0.53, 0.17, 0.25, 0.80, 0.84, 0.47, 0.58, 0.83, 0.43,
     ]
 
     public static let holdingSeconds: TimeInterval = 42
@@ -84,15 +84,15 @@ public enum Demo {
     /// Heart rate every five minutes since 19:33.
     public static let dateStart = 19.55
     public static let dateHeartRates: [Double] = [
-        71, 70, 83, 94, 93, 84, 83, 92, 97, 89, 74, 71, 79, 86, 82, 73,
-        77, 91, 99, 94, 118, 82, 90, 92, 81, 69, 70, 82, 89, 81, 78, 84,
+        72, 70, 83, 95, 93, 85, 83, 93, 98, 89, 75, 71, 79, 87, 82, 73,
+        77, 91, 100, 94, 118, 83, 90, 92, 81, 69, 70, 83, 89, 84, 78, 84,
     ]
 
     public static let nightStart = 0.17
     public static let night: [RingDialModel.SleepPeriod] = [
-        .init(.core, minutes: 35), .init(.deep, minutes: 42), .init(.core, minutes: 38), .init(.rem, minutes: 21),
-        .init(.core, minutes: 44), .init(.deep, minutes: 22), .init(.core, minutes: 33), .init(.rem, minutes: 31),
-        .init(.awake, minutes: 10), .init(.core, minutes: 58), .init(.rem, minutes: 33), .init(.core, minutes: 50),
-        .init(.rem, minutes: 25),
+        .init(.core, minutes: 35), .init(.deep, minutes: 41), .init(.core, minutes: 38), .init(.rem, minutes: 20),
+        .init(.core, minutes: 43), .init(.deep, minutes: 23), .init(.core, minutes: 34), .init(.rem, minutes: 32),
+        .init(.awake, minutes: 10), .init(.core, minutes: 58), .init(.rem, minutes: 34), .init(.core, minutes: 50),
+        .init(.rem, minutes: 24),
     ]
 }

@@ -64,15 +64,16 @@ struct DialPainter {
         )
     }
 
-    /// A triangle on the edge of the dial that points to the centre.
-    func pointer(at angle: Angle, tip: CGFloat, base: CGFloat, halfAngle: Angle, color: Color, gap: CGFloat) {
+    /// A triangle on the edge of the dial that points to the centre. Its outline is cut out again afterwards, half of
+    /// that inside the triangle and half outside.
+    func pointer(at angle: Angle, tip: CGFloat, base: CGFloat, halfAngle: Angle, color: Color, outline: CGFloat) {
         var path = Path()
         path.move(to: geometry.point(at: angle, inset: tip))
         path.addLine(to: geometry.point(at: angle - halfAngle, inset: base))
         path.addLine(to: geometry.point(at: angle + halfAngle, inset: base))
         path.closeSubpath()
-        cutOut(path, width: gap * 2)
         context.fill(path, with: .color(color))
+        cutOut(path, width: outline)
     }
 
     private func circle(at angle: Angle, inset: CGFloat, radius: CGFloat) -> Path {

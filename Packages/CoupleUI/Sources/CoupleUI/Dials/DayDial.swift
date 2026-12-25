@@ -97,7 +97,7 @@ public struct DayDial: View, Animatable {
         if layers.contains(.myTime), let hour = model.myHour {
             painter.pointer(
                 at: DialGeometry.angle(ofHour: hour), tip: 7.5, base: -2.5, halfAngle: .degrees(3.6),
-                color: Palette.cream, gap: 1.5
+                color: Palette.cream, outline: 1.5
             )
         }
         if layers.contains(.partnerHand), let hour = model.partnerHour {
