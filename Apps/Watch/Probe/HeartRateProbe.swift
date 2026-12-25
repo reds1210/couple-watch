@@ -87,13 +87,28 @@ final class HeartRateProbe {
         recorder?.stop()
         log("""
             stop samples=\(meter.count) first=\(meter.firstSampleDelay?.probeSeconds ?? "-") \
-            longest=\(meter.longestGap.probeSeconds) restarts=\(meter.restarts)
+            longest=\(meter.longestGap.probeSeconds) silence=\(meter.silence(at: .now).probeSeconds) \
+            restarts=\(meter.restarts)
             """)
     }
 
     func finish(saving: Bool) async {
-        guard phase == .deciding, let recorder else { return }
+        guard phase == .deciding else { return }
         phase = .finishing
+        // Without a recorder the session could not even be created.
+        if let recorder { await close(recorder, saving: saving) }
+        recorder = nil
+        // The system updates the rings with some delay.
+        for seconds in [0, 10, 50] {
+            try? await Task.sleep(for: .seconds(seconds))
+            let rings = await health.ringSummary()
+            log("rings after=[\(rings)]")
+        }
+        startedAt = nil
+        phase = .idle
+    }
+
+    private func close(_ recorder: WorkoutRecorder, saving: Bool) async {
         // The last samples arrive before the session reports that it has stopped.
         for _ in 0..<50 where !hasStopped {
             try? await Task.sleep(for: .milliseconds(100))
@@ -106,15 +121,6 @@ final class HeartRateProbe {
             recorder.abandon()
             log("finish failed \(error.probeDescription)")
         }
-        self.recorder = nil
-        // The system updates the rings with some delay.
-        for seconds in [0, 10, 50] {
-            try? await Task.sleep(for: .seconds(seconds))
-            let rings = await health.ringSummary()
-            log("rings after=[\(rings)]")
-        }
-        startedAt = nil
-        phase = .idle
     }
 
     /// Haptics pause the measurement. Restarting the session meanwhile would hide that.
@@ -127,6 +133,7 @@ final class HeartRateProbe {
 
     private func beginSession() {
         hasStopped = false
+        listener?.cancel()
         do {
             let recorder = try WorkoutRecorder(health: health, activity: activity.workoutType)
             self.recorder = recorder
