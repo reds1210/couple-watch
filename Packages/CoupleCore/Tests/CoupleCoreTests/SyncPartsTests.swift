@@ -50,7 +50,7 @@ import Testing
             #expect(policy.mode == .long)
             let probe = succeed(&policy)
             let long = fail(&policy)
-            #expect([probe, long] == [0, 25], "\(round)")
+            #expect(probe == 0 && long == 25, "\(round)")
         }
         let waits = (0..<3).map { _ in succeed(&policy) }
         #expect(waits == [0, 3, 3])

@@ -1,0 +1,334 @@
+import Foundation
+import Testing
+
+@testable import CoupleCore
+
+/// Reads the updates of a channel one after the other.
+private struct LiveListener {
+    private var iterator: AsyncStream<LiveUpdate>.Iterator
+    private(set) var messages: [ReceivedLiveMessage] = []
+    private(set) var statuses: [ConnectionStatus] = []
+
+    init(_ channel: LiveChannel) async {
+        iterator = await channel.updates().makeAsyncIterator()
+    }
+
+    mutating func message() async throws -> ReceivedLiveMessage {
+        let count = messages.count
+        while messages.count == count { try await readOne() }
+        return messages[count]
+    }
+
+    mutating func wait(for status: ConnectionStatus) async throws {
+        while !statuses.contains(status) { try await readOne() }
+    }
+
+    private mutating func readOne() async throws {
+        switch await iterator.next() {
+        case .message(let message): messages.append(message)
+        case .status(let status): statuses.append(status)
+        case nil: throw Listener.Ended()
+        }
+    }
+}
+
+@Suite(.timeLimit(.minutes(1))) struct LiveChannelTests {
+    private let session = WireID.session()
+
+    private func channel(
+        _ world: World, _ member: Member, keys: CoupleKeys = Fixture.keys(), clock: TestClock? = nil
+    ) -> LiveChannel {
+        LiveChannel(
+            session: session, api: world.api(member), member: member, keys: keys, clock: clock ?? world.clock,
+            random: FixedRandomSource())
+    }
+
+    /// An item as the partner's device would send it.
+    private func item(
+        _ bpm: Int, n: Int64, from sender: Member = .a, keys: CoupleKeys = Fixture.keys()
+    ) throws -> SealedLiveItem {
+        let box = try keys.seal(.heartRate(bpm: bpm, at: 0), session: session, n: n, from: sender)
+        return SealedLiveItem(cursor: 0, sender: sender, n: n, epoch: keys.epoch, box: box, at: 1_798_214_500_000)
+    }
+
+    private func sentMessages(_ world: World) async throws -> [LiveMessage] {
+        try await world.server.liveItems(session).map { try Fixture.keys().open($0, session: session) }
+    }
+
+    @Test func heartRatesArriveInOrder() async throws {
+        let world = World()
+        let a = channel(world, .a)
+        let b = channel(world, .b)
+        var atA = await LiveListener(a)
+        var atB = await LiveListener(b)
+        await a.start()
+        await b.start()
+        for bpm in [70, 72, 75] {
+            await a.send(.heartRate(bpm: bpm, at: 5))
+            #expect(try await atB.message().message == .heartRate(bpm: bpm, at: 5))
+        }
+        await b.send(.cheer(at: 6))
+        #expect(try await atA.message().message == .cheer(at: 6))
+
+        let numbers = await world.server.liveItems(session).filter { $0.sender == .a }.map(\.n)
+        #expect(numbers.count == 3)
+        #expect(zip(numbers, numbers.dropFirst()).allSatisfy { $0 < $1 })
+
+        await a.stop()
+        #expect(try await atB.message().message == .bye)
+        #expect(await a.status == .stopped)
+        await b.stop(sayingBye: false)
+        #expect(try await sentMessages(world).filter { $0 == .bye }.count == 1)
+    }
+
+    @Test func pollsAsTheProtocolSuggests() async throws {
+        let world = World()
+        let b = channel(world, .b)
+        var atB = await LiveListener(b)
+        await b.start()
+        try await atB.wait(for: .online(.long))
+        await world.server.waitUntil { $0.requests("GET /v1/live").count == 2 }
+        #expect(await world.server.requests("GET /v1/live").map { $0.query["wait"] } == ["0", "20"])
+        await b.stop()
+        // Nothing was started, so there is nothing to say goodbye to.
+        await channel(world, .a).stop()
+        #expect(await world.server.liveItems(session).count == 1)
+    }
+
+    @Test func whoeverJoinsLateSeesHowOldTheValueIs() async throws {
+        let world = World()
+        let a = channel(world, .a)
+        await a.start()
+        await a.send(.heartRate(bpm: 64, at: 0))
+        let session = session
+        await world.server.waitUntil { $0.liveItems(session).count == 1 }
+        world.server.clock.advance(by: .seconds(40))
+
+        // The clock of this device is completely wrong, which must not matter.
+        let clock = TestClock(now: 5_000_000)
+        let b = channel(world, .b, clock: clock)
+        var atB = await LiveListener(b)
+        await b.start()
+        let received = try await atB.message()
+        #expect(received.serverTime == 1_798_214_500_000)
+        #expect(received.deviceTime == 4_960_000)
+        var feed = HeartFeed()
+        feed.receive(bpm: 64, at: received.deviceTime)
+        #expect(feed.state(at: clock.now()) == .reconnecting(lastBpm: 64, age: 40_000))
+        #expect(await b.serverClock.serverTime(at: clock.now()) == world.server.clock.now())
+        await a.stop()
+        await b.stop()
+    }
+
+    @Test func repeatedAndOldItemsAreDropped() async throws {
+        let world = World()
+        let b = channel(world, .b)
+        var atB = await LiveListener(b)
+        await b.start()
+        let five = try item(70, n: 5)
+        let items = [five, five, try item(60, n: 4), try item(71, n: 6), five, try item(72, n: 7)]
+        for item in items { await world.server.insertLive(item, session: session) }
+        while atB.messages.last?.n != 7 { _ = try await atB.message() }
+        #expect(atB.messages.map(\.n) == [5, 6, 7])
+        #expect(atB.messages.first?.message == .heartRate(bpm: 70, at: 0))
+        await b.stop()
+    }
+
+    @Test func forgedItemsAreDroppedAndBlockNothing() async throws {
+        let world = World()
+        let b = channel(world, .b)
+        var atB = await LiveListener(b)
+        await b.start()
+        let otherKeys = try CoupleKeys(rawKey: CoupleKeys.newRawKey(), coupleId: Fixture.coupleId, epoch: 1)
+        // Sealed by someone without the key, with a high number that would silence the partner.
+        await world.server.insertLive(try item(200, n: 1_000_000, keys: otherKeys), session: session)
+        // A genuine item to which the server gave a higher number.
+        var renumbered = try item(66, n: 8)
+        renumbered.n = 900_000
+        await world.server.insertLive(renumbered, session: session)
+        // From another key, and from another session.
+        await world.server.insertLive(try item(67, n: 9, keys: Fixture.keys(epoch: 2)), session: session)
+        var otherSession = try item(68, n: 10)
+        otherSession.box = try Fixture.keys().seal(.heartRate(bpm: 68, at: 0), session: "other", n: 10, from: .a)
+        await world.server.insertLive(otherSession, session: session)
+
+        await world.server.insertLive(try item(69, n: 11), session: session)
+        #expect(try await atB.message().n == 11)
+        await b.stop()
+    }
+
+    @Test func aServerWithoutMemoryIsNoProblem() async throws {
+        let world = World()
+        let a = channel(world, .a)
+        let b = channel(world, .b)
+        var atB = await LiveListener(b)
+        await a.start()
+        await b.start()
+        await a.send(.heartRate(bpm: 70, at: 1))
+        let first = try await atB.message()
+        await a.send(.heartRate(bpm: 71, at: 2))
+        _ = try await atB.message()
+
+        let recorded = await world.server.liveItems(session)[0]
+        await world.server.forgetLiveSessions()
+        // The cursors start again, but what was heard before is still known.
+        await world.server.insertLive(recorded, session: session)
+        await a.send(.heartRate(bpm: 72, at: 3))
+        #expect(try await atB.message().message == .heartRate(bpm: 72, at: 3))
+        #expect(atB.messages.filter { $0.n == first.n }.count == 1)
+        await a.stop()
+        await b.stop()
+    }
+
+    @Test func onlyTheNewestMeasurementWaits() async throws {
+        let world = World()
+        let a = channel(world, .a)
+        for message in [
+            LiveMessage.heartRate(bpm: 70, at: 1), .hold(isDown: true, at: 2), .heartRate(bpm: 71, at: 3),
+            .cheer(at: 4), .heartRate(bpm: 72, at: 5),
+        ] {
+            await a.send(message)
+        }
+        await a.start()
+        let session = session
+        await world.server.waitUntil { $0.liveItems(session).count == 3 }
+        #expect(
+            try await sentMessages(world) == [.hold(isDown: true, at: 2), .cheer(at: 4), .heartRate(bpm: 72, at: 5)])
+        // Never more than five per second.
+        #expect(world.clock.sleeps == [.milliseconds(200), .milliseconds(200)])
+        await a.stop()
+    }
+
+    @Test func aRepetitionIsExactlyTheSame() async throws {
+        let world = World()
+        await world.server.fail("POST /v1/live", .lostAnswer, times: 2)
+        let a = channel(world, .a)
+        let b = channel(world, .b)
+        var atB = await LiveListener(b)
+        await a.start()
+        await b.start()
+        await a.send(.hold(isDown: true, at: 1))
+        await a.send(.hold(isDown: false, at: 2))
+        #expect(try await atB.message().message == .hold(isDown: true, at: 1))
+        #expect(try await atB.message().message == .hold(isDown: false, at: 2))
+        let items = await world.server.liveItems(session)
+        #expect(items.count == 4)
+        #expect(Set(items.map(\.n)).count == 2 && Set(items.map(\.box)).count == 2)
+        await a.stop()
+        await b.stop()
+    }
+
+    @Test func whatIsTooLateIsNotSentAnyMore() async throws {
+        let world = World()
+        await world.server.fail("POST /v1/live", .lostRequest, times: 1_000)
+        let a = channel(world, .a)
+        await a.start()
+        await a.send(.hold(isDown: true, at: 1))
+        while world.clock.uptime() < .seconds(15) { await Task.yield() }
+        await world.server.repair()
+        await a.send(.cheer(at: 2))
+        let session = session
+        await world.server.waitUntil { !$0.liveItems(session).isEmpty }
+        #expect(try await sentMessages(world) == [.cheer(at: 2)])
+        await a.stop()
+    }
+
+    @Test func aMessageTheServerRefusesIsSkipped() async throws {
+        let world = World()
+        await world.server.fail("POST /v1/live", .status(400, code: "bad_request"))
+        await world.server.fail("POST /v1/live", .status(429, headers: ["Retry-After": "3"]))
+        let a = channel(world, .a)
+        await a.start()
+        await a.send(.hold(isDown: true, at: 1))
+        await a.send(.cheer(at: 2))
+        let session = session
+        await world.server.waitUntil { !$0.liveItems(session).isEmpty }
+        #expect(try await sentMessages(world) == [.cheer(at: 2)])
+        #expect(world.clock.sleeps.contains(.seconds(3)))
+        await a.stop()
+    }
+
+    @Test func numbersKeepRisingAfterARestart() async throws {
+        let world = World()
+        let b = channel(world, .b)
+        var atB = await LiveListener(b)
+        await b.start()
+        let before = channel(world, .a)
+        await before.start()
+        await before.send(.heartRate(bpm: 70, at: 1))
+        let first = try await atB.message()
+        await before.stop(sayingBye: false)
+
+        // The app starts again within the same session.
+        world.clock.advance(by: .seconds(4))
+        let after = channel(world, .a)
+        await after.start()
+        await after.send(.heartRate(bpm: 71, at: 2))
+        let second = try await atB.message()
+        #expect(second.message == .heartRate(bpm: 71, at: 2))
+        #expect(second.n > first.n)
+        await after.stop()
+        await b.stop()
+    }
+
+    @Test func receivingGoesOnAfterInterruptions() async throws {
+        let world = World()
+        await world.server.fail("GET /v1/live", .lostRequest, times: 3)
+        let a = channel(world, .a)
+        let b = channel(world, .b)
+        var atB = await LiveListener(b)
+        await b.start()
+        await a.start()
+        await a.send(.cheer(at: 1))
+        #expect(try await atB.message().message == .cheer(at: 1))
+        await a.stop()
+        await b.stop()
+        #expect(try await sentMessages(world).last == .bye)
+    }
+
+    @Test func aRevokedDeviceStops() async throws {
+        let world = World()
+        await world.server.fail("GET /v1/live", .status(401, code: "unauthorized"))
+        let a = channel(world, .a)
+        var atA = await LiveListener(a)
+        await a.start()
+        try await atA.wait(for: .needsPairing)
+        await a.send(.cheer(at: 1))
+        // Not running any more, so there is no goodbye either.
+        await a.stop()
+        #expect(await world.server.requests("POST").isEmpty)
+    }
+
+    @Test func theEndOfThePair() async throws {
+        let world = World()
+        let a = channel(world, .a)
+        var atA = await LiveListener(a)
+        await a.start()
+        try await atA.wait(for: .online(.long))
+        await world.server.deleteCouple()
+        while await a.status != .stopped { await Task.yield() }
+    }
+
+    @Test func breathingInStep() async throws {
+        let world = World()
+        // The device that invites is 90 seconds ahead of the server.
+        let clock = TestClock(now: world.server.clock.now() + 90_000)
+        let a = channel(world, .a, clock: clock)
+        var atA = await LiveListener(a)
+        await a.start()
+        try await atA.wait(for: .online(.long))
+        let start = await a.serverClock.serverTime(at: clock.now()) + 3_000
+        #expect(start == world.server.clock.now() + 3_000)
+        let plan = try #require(BreathPlan(start: start, pattern: [4_000, 2_000, 6_000]))
+        await a.send(.breathe(plan))
+
+        let b = channel(world, .b)
+        var atB = await LiveListener(b)
+        await b.start()
+        #expect(try await atB.message().message == .breathe(plan))
+        world.server.clock.advance(by: .seconds(5))
+        #expect(plan.moment(at: world.server.clock.now()).phase == .inhale)
+        await a.stop()
+        await b.stop()
+    }
+}
