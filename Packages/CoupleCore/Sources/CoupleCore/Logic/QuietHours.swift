@@ -14,7 +14,13 @@ public struct QuietHours: Sendable, Hashable {
 
     /// Whether it is quiet at `time` for someone in `timeZone`. The end itself is no longer quiet.
     public func contains(_ time: Timestamp, in timeZone: TimeZone) -> Bool {
-        period(around: time, in: timeZone).map { $0.start <= time && time < $0.end } ?? false
+        end(at: time, in: timeZone) != nil
+    }
+
+    /// The end of the quiet hours that `time` falls into. nil when it is not quiet then.
+    public func end(at time: Timestamp, in timeZone: TimeZone) -> Timestamp? {
+        guard let period = period(around: time, in: timeZone), time < period.end else { return nil }
+        return period.end
     }
 
     /// The next moment after `time` at which quiet hours begin or end. nil when there are none.

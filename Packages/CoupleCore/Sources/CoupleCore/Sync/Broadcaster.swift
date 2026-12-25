@@ -12,14 +12,13 @@ struct Broadcaster<Element: Sendable>: Sendable {
     /// Creates a stream that begins with `first` and everything that was kept.
     /// The owner must call `remove(_:)` with the number that `onEnd` reports.
     mutating func makeStream(
-        startingWith first: Element, onEnd: @escaping @Sendable (Int) -> Void
+        startingWith first: [Element], onEnd: @escaping @Sendable (Int) -> Void
     ) -> AsyncStream<Element> {
         let (stream, continuation) = AsyncStream.makeStream(of: Element.self)
         let id = nextID
         nextID += 1
         continuation.onTermination = { _ in onEnd(id) }
-        continuation.yield(first)
-        for element in undelivered { continuation.yield(element) }
+        for element in first + undelivered { continuation.yield(element) }
         undelivered = []
         listeners[id] = continuation
         return stream

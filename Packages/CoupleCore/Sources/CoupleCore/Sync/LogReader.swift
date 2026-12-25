@@ -20,8 +20,6 @@ struct KeyRing: Sendable {
         current = keys
     }
 
-    var hasOlderKeys: Bool { !older.isEmpty }
-
     /// The key for an epoch, or an error that names the missing one.
     func require(_ epoch: Int) throws(CoupleCryptoError) -> CoupleKeys {
         guard let keys = self[epoch] else { throw .otherEpoch(epoch) }

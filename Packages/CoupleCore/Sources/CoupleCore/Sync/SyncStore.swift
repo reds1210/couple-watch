@@ -25,18 +25,14 @@ public struct SyncPosition: Codable, Sendable, Hashable {
 
 /// Something that still has to be sent. The content is already encrypted.
 public struct OutboxItem: Codable, Sendable, Hashable, Identifiable {
+    /// The times are on the clock of this device. They become server time when the item is sent.
     public enum Content: Codable, Sendable, Hashable {
         case event(notify: NotifyKind, box: String)
-        case putState(slot: Slot, writtenAt: StateTime, box: String)
-        case deleteState(slot: Slot)
-    }
-
-    /// When a state value was written. The server keeps the value with the latest time.
-    public enum StateTime: Codable, Sendable, Hashable {
-        /// On the clock of this device. It becomes server time when the item is sent.
-        case device(Timestamp)
-        /// On the clock of the server, which had this value before.
-        case server(Timestamp)
+        /// The box contains the complete value. What is switched off is left out when it is sent.
+        case putState(slot: Slot, writtenAt: Timestamp, box: String)
+        case deleteState(slot: Slot, writtenAt: Timestamp)
+        /// The box contains the switches that were moved, not the complete settings.
+        case changeSharing(writtenAt: Timestamp, box: String)
     }
 
     /// The event id, or `state-{slot}`: a newer value of a slot replaces the one that is still waiting.
@@ -223,9 +219,11 @@ public actor FileSyncStore: SyncStore {
 
 extension SealedState {
     /// `shared` exists once for both people, every other slot once per person.
-    var storageKey: String {
-        slot == .shared ? slot.rawValue : "\(sender.rawValue)-\(slot.rawValue)"
+    static func storageKey(_ slot: Slot, _ member: Member) -> String {
+        slot == .shared ? slot.rawValue : "\(member.rawValue)-\(slot.rawValue)"
     }
+
+    var storageKey: String { Self.storageKey(slot, sender) }
 }
 
 extension UInt8 {

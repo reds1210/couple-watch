@@ -15,7 +15,15 @@ public enum DeviceKind: String, Sendable, Hashable, Codable, CaseIterable {
 
 /// A state value of which only the newest version is kept. Everything except `shared` exists once per person.
 public enum Slot: String, Sendable, Hashable, Codable, CaseIterable {
-    case profile, health, trend, location, mood, cycle, shared
+    case profile, settings, health, trend, location, mood, cycle, shared
+
+    /// The server takes these only together with the version of the sharing settings that they were made with.
+    var followsSettings: Bool {
+        switch self {
+        case .health, .trend, .location, .cycle: return true
+        case .profile, .settings, .mood, .shared: return false
+        }
+    }
 }
 
 /// How the server should announce an event to the partner.
@@ -28,6 +36,13 @@ public enum NotifyKind: String, Sendable, Hashable, Codable, CaseIterable {
     case urgent
     /// No notification, only widgets are refreshed.
     case silent
+
+    /// Whether the quiet hours of the recipient hold this kind back.
+    ///
+    /// `SyncEngine.send(_:)` uses it for the partner. A notification extension has to use it as well, because the
+    /// sender may know an old profile: during the own quiet hours it shows such an event as `.passive` and without
+    /// a sound.
+    public var respectsQuietHours: Bool { self == .touch || self == .message }
 }
 
 /// Creates the identifiers that clients choose themselves.
@@ -65,18 +80,22 @@ enum SecureRandom {
 
 /// Size limits from sections 5 and 7 of the protocol.
 public enum WireLimits {
-    /// Longest text form of an event or state box.
-    public static let maximumBoxLength = 64 * 1024
+    /// Largest event or state box, counted in bytes before base64url.
+    public static let maximumBoxSize = 64 * 1024
+    /// Largest box of a live message, counted in the same way.
+    public static let maximumLiveBoxSize = 4 * 1024
     /// Largest encrypted file.
     public static let maximumBlobSize = 512 * 1024
     /// Nonce and tag that encryption adds to the content.
     public static let sealingOverhead = 12 + 16
     /// Largest event or state content (JSON) that still fits into a box.
-    public static let maximumBoxContent = maximumBoxLength / 4 * 3 - sealingOverhead
+    public static let maximumBoxContent = maximumBoxSize - sealingOverhead
     /// Largest file content that still fits into a blob.
     public static let maximumBlobContent = maximumBlobSize - sealingOverhead
     /// Longest `wait` in seconds for `GET /v1/events`.
     public static let maximumEventWait = 25
+    /// How far ahead the `later` of an event may lie.
+    public static let maximumDelay: Milliseconds = 24 * 60 * 60 * 1_000
     /// Longest text of a mood.
     public static let maximumMoodTextLength = 60
     /// Longest voice message.

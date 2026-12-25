@@ -8,7 +8,7 @@ import Foundation
 
 /// The secrets of the inviting phone while an invitation is open.
 ///
-/// 1. Create one, call `CoupleAPI.createInvite(replacing:)` and show `link(inviteId:)` as a QR code.
+/// 1. Create one, call `CoupleAPI.createInvite(replacing:)` and show `link(inviteId:name:)` as a QR code.
 /// 2. Wait until `CoupleAPI.inviteProgress(id:)` says `claimed`, then `open(_:inviteId:)` the answer.
 /// 3. Confirm the invitation, or cancel it when the answer cannot be opened.
 public struct PairingInvite: Sendable {
@@ -43,8 +43,10 @@ public struct PairingInvite: Sendable {
     public var savedState: Data { privateKey + secret }
 
     /// The link for the other person. Throws when the server's `inviteId` is malformed.
-    public func link(inviteId: String) throws(InviteLinkError) -> InviteLink {
-        try InviteLink(inviteId: inviteId, publicKey: publicKey, secret: secret)
+    ///
+    /// - Parameter name: What the inviting person calls themselves. The other phone shows it before the pairing.
+    public func link(inviteId: String, name: String? = nil) throws(InviteLinkError) -> InviteLink {
+        try InviteLink(inviteId: inviteId, publicKey: publicKey, secret: secret, name: name)
     }
 
     /// Opens the `sealed` answer of the joining phone and returns the shared key `K`.

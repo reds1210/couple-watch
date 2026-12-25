@@ -39,6 +39,15 @@ public enum BoxContext: Sendable, Hashable {
         }
     }
 
+    /// The largest box of this kind that the server takes.
+    var maximumSize: Int {
+        switch self {
+        case .event, .state: return WireLimits.maximumBoxSize
+        case .live: return WireLimits.maximumLiveBoxSize
+        case .blob: return WireLimits.maximumBlobSize
+        }
+    }
+
     var identifier: String {
         switch self {
         case .event(let id), .blob(let id): return id
@@ -163,14 +172,19 @@ extension CoupleKeys {
 
     /// Decrypts an event from the log.
     public func open(_ event: SealedEvent) throws(CoupleCryptoError) -> CoupleEvent {
-        let content = try openText(event.box, as: .event(id: event.id), from: event.sender, epoch: event.epoch)
-        return try read { try CoupleEvent(plaintext: content) }
+        try openEvent(event.box, id: event.id, from: event.sender, epoch: event.epoch)
     }
 
     /// Decrypts an event from a push notification. Returns nil when the push did not include the box.
     public func open(_ push: PushEvent) throws(CoupleCryptoError) -> CoupleEvent? {
         guard let box = push.box else { return nil }
-        let content = try openText(box, as: .event(id: push.id), from: push.sender, epoch: push.epoch)
+        return try openEvent(box, id: push.id, from: push.sender, epoch: push.epoch)
+    }
+
+    func openEvent(
+        _ box: String, id: String, from sender: Member, epoch: Int
+    ) throws(CoupleCryptoError) -> CoupleEvent {
+        let content = try openText(box, as: .event(id: id), from: sender, epoch: epoch)
         return try read { try CoupleEvent(plaintext: content) }
     }
 
@@ -195,7 +209,7 @@ extension CoupleKeys {
 
     /// The text form of a box, checked against the size limit.
     func sealText(_ content: Data, as context: BoxContext, from sender: Member) throws(CoupleCryptoError) -> String {
-        guard content.count <= WireLimits.maximumBoxContent else { throw .tooLarge }
+        guard content.count <= context.maximumSize - WireLimits.sealingOverhead else { throw .tooLarge }
         return Base64URL.encode(try seal(content, as: context, from: sender))
     }
 

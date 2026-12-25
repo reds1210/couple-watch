@@ -8,12 +8,16 @@ public struct PostEventRequest: Codable, Sendable, Hashable {
     public var id: String
     public var epoch: Int
     public var notify: NotifyKind
+    /// The end of the partner's quiet hours. There is no notification before this time, but an open app gets the
+    /// event at once. The server refuses a time that is more than 24 hours ahead.
+    public var later: Timestamp?
     public var box: String
 
-    public init(id: String, epoch: Int, notify: NotifyKind, box: String) {
+    public init(id: String, epoch: Int, notify: NotifyKind, later: Timestamp? = nil, box: String) {
         self.id = id
         self.epoch = epoch
         self.notify = notify
+        self.later = later
         self.box = box
     }
 }
@@ -182,11 +186,15 @@ public struct PutStateRequest: Codable, Sendable, Hashable {
     public var epoch: Int
     /// The server ignores a value that is older than the one it has.
     public var at: Timestamp
+    /// For `health`, `trend`, `location` and `cycle`: the `at` of the sharing settings that the value was made with.
+    /// The server refuses it with `APIError.staleSettings` when it has newer settings, or none.
+    public var settings: Timestamp?
     public var box: String
 
-    public init(epoch: Int, at: Timestamp, box: String) {
+    public init(epoch: Int, at: Timestamp, settings: Timestamp? = nil, box: String) {
         self.epoch = epoch
         self.at = at
+        self.settings = settings
         self.box = box
     }
 }

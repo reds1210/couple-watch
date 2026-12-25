@@ -3,7 +3,9 @@ import Foundation
 /// Something that happened in a live session.
 public enum LiveUpdate: Sendable, Hashable {
     case message(ReceivedLiveMessage)
-    /// The same meaning as in `SyncEngine`. `needsPairing` and `stopped` end the session.
+    /// Only for the person who invited: how the partner reacted.
+    case invitation(InvitationState)
+    /// The same meaning as in `SyncEngine`. `stopped`, `needsPairing` and `needsKey` end the session.
     case status(ConnectionStatus)
 }
 
@@ -23,12 +25,17 @@ public struct ReceivedLiveMessage: Sendable, Hashable {
 /// `SyncEngine`: a waiting heart rate is replaced by a newer one, and what could not be sent in time is dropped.
 ///
 /// ```swift
-/// let channel = LiveChannel(session: invitation.session, api: api, member: .a, keys: keys)
+/// let invitation = LiveInvitation(kind: .heart)
+/// try await engine.send(.live(invitation))
+/// let channel = LiveChannel(session: invitation.session, api: api, member: .a, keys: keys, isInviter: true)
 /// Task { for await update in await channel.updates() { model.handle(update) } }
 /// await channel.start()
 /// await channel.send(.heartRate(bpm: 72, at: Timestamp(Date())))
 /// await channel.stop()
 /// ```
+///
+/// The partner opens the same session and answers with `.join(at:)` or `.later(at:)`. In each session only one device
+/// of a person may send.
 public actor LiveChannel {
     /// Numbers that rarely need a change.
     public struct Settings: Sendable, Hashable {
@@ -38,7 +45,8 @@ public actor LiveChannel {
         public var backoff = Backoff(first: 0.5, maximum: 8)
         /// The server accepts five messages per second.
         public var shortestSendInterval = Duration.milliseconds(200)
-        /// A message that could not be sent for this long is dropped.
+        /// A message that could not be sent for this long is dropped. The answer to an invitation keeps its meaning
+        /// for as long as the invitation is valid.
         public var lifetime = Duration.seconds(15)
 
         public init() {}
@@ -63,6 +71,8 @@ public actor LiveChannel {
     private var isRunning = false
     private var receiver: Task<Void, Never>?
     private var sender: Task<Void, Never>?
+    /// Waits for the end of the invitation.
+    private var expiry: Task<Void, Never>?
     private var polling: PollPolicy
     private var cursor: Int64 = 0
     private var received = ReceivedNumbers()
@@ -73,16 +83,22 @@ public actor LiveChannel {
 
     public private(set) var status = ConnectionStatus.stopped
 
+    /// How the partner reacted to the invitation. nil for the person who was invited. Changes are also part of
+    /// `updates()`.
+    public private(set) var invitation: InvitationState?
+
     /// The estimated difference between the clocks of the server and this device, for `BreathPlan`.
     public private(set) var serverClock: ServerClock
 
     /// - Parameters:
     ///   - session: The identifier from `LiveInvitation`.
+    ///   - isInviter: True for the person who sent the invitation. The two minutes for an answer begin now, so
+    ///     create the channel right after sending it.
     ///   - serverClock: Pass the one of `SyncEngine`, which is usually exact already.
     public init(
-        session: String, api: CoupleAPI, member: Member, keys: CoupleKeys, serverClock: ServerClock = ServerClock(),
-        clock: any CoupleClock = SystemCoupleClock(), random: any RandomSource = SystemRandomSource(),
-        settings: Settings = Settings()
+        session: String, api: CoupleAPI, member: Member, keys: CoupleKeys, isInviter: Bool = false,
+        serverClock: ServerClock = ServerClock(), clock: any CoupleClock = SystemCoupleClock(),
+        random: any RandomSource = SystemRandomSource(), settings: Settings = Settings()
     ) {
         self.session = session
         self.api = api
@@ -93,15 +109,19 @@ public actor LiveChannel {
         self.random = random
         self.settings = settings
         polling = settings.polling
+        if isInviter { invitation = .waiting(until: clock.now() + LiveInvitation.lifetime) }
     }
 
     deinit {
         listeners.finish()
     }
 
-    /// A new stream of updates. It begins with the current status. Subscribe before `start()`.
+    /// A new stream of updates. It begins with the current status, and with the state of the invitation for the person
+    /// who sent it. Subscribe before `start()`.
     public func updates() -> AsyncStream<LiveUpdate> {
-        listeners.makeStream(startingWith: .status(status)) { [weak self] id in
+        var first = [LiveUpdate.status(status)]
+        if let invitation { first.append(.invitation(invitation)) }
+        return listeners.makeStream(startingWith: first) { [weak self] id in
             Task { [weak self] in await self?.removeListener(id) }
         }
     }
@@ -116,6 +136,24 @@ public actor LiveChannel {
         listeners.send(.status(new), isKept: false)
     }
 
+    private func setInvitation(_ new: InvitationState?) {
+        guard let new, new != invitation else { return }
+        invitation = new
+        listeners.send(.invitation(new), isKept: false)
+    }
+
+    /// Lets an invitation that nobody answers end in time.
+    private func watchInvitation() {
+        guard case .waiting(let end) = invitation else { return }
+        expiry = Task { await self.expireInvitation(at: end) }
+    }
+
+    private func expireInvitation(at end: Timestamp) async {
+        try? await clock.sleep(for: .milliseconds(max(0, end - clock.now())))
+        guard !Task.isCancelled, case .waiting = invitation else { return }
+        setInvitation(.expired)
+    }
+
     // MARK: - Running
 
     /// Starts receiving, and sends what was queued before.
@@ -125,14 +163,17 @@ public actor LiveChannel {
         polling = settings.polling
         receiver = Task { await self.receive() }
         startSender()
+        watchInvitation()
     }
 
     /// Ends the session on this device.
     ///
     /// - Parameter sayingBye: Tells the partner, with a single attempt. Without it, or when it fails, the partner
-    ///   notices after 15 seconds that no heart rate arrives any more.
+    ///   notices after 15 seconds that no heart rate arrives any more. Pass false for a short interruption: a waiting
+    ///   invitation then goes on with the next `start()`.
     public func stop(sayingBye: Bool = true) async {
         let wasRunning = isRunning
+        if sayingBye { setInvitation(invitation?.after(.bye)) }
         end(.stopped)
         guard sayingBye, wasRunning, let request = seal(.bye) else { return }
         try? await api.postLive(session: session, request)
@@ -140,10 +181,10 @@ public actor LiveChannel {
 
     private func end(_ status: ConnectionStatus) {
         isRunning = false
-        receiver?.cancel()
-        sender?.cancel()
+        for task in [receiver, sender, expiry] { task?.cancel() }
         receiver = nil
         sender = nil
+        expiry = nil
         queue = []
         setStatus(status)
     }
@@ -197,6 +238,7 @@ public actor LiveChannel {
             guard let message = try? keys.open(item, session: session) else { continue }
             received.insert(item.n)
             hasNews = true
+            setInvitation(invitation?.after(message))
             listeners.send(
                 .message(
                     ReceivedLiveMessage(
@@ -224,7 +266,7 @@ public actor LiveChannel {
     private func sendQueue() async {
         var backoff = settings.backoff
         while !Task.isCancelled {
-            queue.removeAll { clock.uptime() - $0.queuedAt >= settings.lifetime }
+            queue.removeAll { clock.uptime() - $0.queuedAt >= max(settings.lifetime, $0.message.lifetime) }
             guard let next = queue.first else {
                 // No `await` since the check, so a new message cannot be overlooked.
                 sender = nil
@@ -261,8 +303,8 @@ public actor LiveChannel {
 
     /// Encrypts a message under the next number.
     ///
-    /// The numbers follow the clock. They keep rising when the app starts again in the same session, and the phone
-    /// and the watch of one person stay close to each other. `ReceivedNumbers` relies on that.
+    /// The numbers follow the clock, so they keep rising when the app starts again in the same session.
+    /// `ReceivedNumbers` relies on that.
     private func seal(_ message: LiveMessage) -> PostLiveRequest? {
         let n = max(lastSent + 1, clock.now().milliseconds)
         guard let box = try? keys.seal(message, session: session, n: n, from: member) else { return nil }
@@ -280,9 +322,13 @@ public actor LiveChannel {
         case .wipe:
             end(.stopped)
             return nil
+        case .renewKey:
+            // A channel has one key. The app makes a new channel as soon as it has the new one.
+            end(.needsKey(epoch: keys.epoch + 1))
+            return nil
         case .after(let seconds):
             return .milliseconds(Milliseconds(seconds * 1000))
-        case .never, .backoff:
+        case .never, .backoff, .renewSettings:
             return usual
         }
     }
@@ -290,10 +336,10 @@ public actor LiveChannel {
 
 /// Tells new messages from old and repeated ones.
 ///
-/// Every device counts on its own, and the server does not say which device of the partner sent a message. A number
-/// may therefore be somewhat lower than the highest one, but no number is accepted twice.
+/// The numbers of a sender rise with their clock. A clock that was corrected while the app started again may lie
+/// slightly behind, so a number may be somewhat lower than the highest one. But no number is accepted twice.
 struct ReceivedNumbers: Sendable {
-    /// How far the clocks of two devices, and the ways of their messages, may lie apart.
+    /// A number that is this much lower than the highest one is too old.
     static let tolerance: Int64 = 5_000
 
     private var highest: Int64 = 0
@@ -316,6 +362,14 @@ extension LiveMessage {
         switch (self, newer) {
         case (.heartRate, .heartRate), (.move, .move): return true
         default: return false
+        }
+    }
+
+    /// How long the message is worth sending, if that is longer than usual.
+    fileprivate var lifetime: Duration {
+        switch self {
+        case .join, .later: return .milliseconds(LiveInvitation.lifetime)
+        default: return .zero
         }
     }
 }

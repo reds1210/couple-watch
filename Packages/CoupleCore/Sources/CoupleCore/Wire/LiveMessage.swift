@@ -2,6 +2,10 @@ import Foundation
 
 /// The decrypted content of one live message (section 8 of the protocol).
 public enum LiveMessage: Sendable, Hashable {
+    /// The invitation was accepted. Both screens change at once.
+    case join(at: Timestamp)
+    /// Not now. The person who invited reads "I will get back to you", which is not a refusal.
+    case later(at: Timestamp)
     /// A new heart rate, about every five seconds.
     case heartRate(bpm: Int, at: Timestamp)
     /// The finger went down on the screen, or was lifted.
@@ -29,6 +33,8 @@ public enum LiveMessage: Sendable, Hashable {
     /// The `k` on the wire.
     public var kind: String {
         switch self {
+        case .join: return "join"
+        case .later: return "later"
         case .heartRate: return "hr"
         case .hold: return "hold"
         case .breathe: return "breathe"
@@ -53,6 +59,10 @@ extension LiveMessage: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let kind = try container.decode(String.self, forKey: .kind)
         switch kind {
+        case "join":
+            self = .join(at: try container.decode(Timestamp.self, forKey: .at))
+        case "later":
+            self = .later(at: try container.decode(Timestamp.self, forKey: .at))
         case "hr":
             self = .heartRate(
                 bpm: try container.decodeWholeNumber(forKey: .bpm, in: 0...999),
@@ -102,7 +112,7 @@ extension LiveMessage: Codable {
             try container.encode(meters, forKey: .meters)
             try container.encode(kilocalories, forKey: .kilocalories)
             try container.encode(at, forKey: .at)
-        case .cheer(let at):
+        case .join(let at), .later(let at), .cheer(let at):
             try container.encode(at, forKey: .at)
         case .bye:
             break

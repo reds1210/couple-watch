@@ -90,7 +90,7 @@ public struct CoupleAPI: Sendable {
         try await submit(.put, ["devices", "me", "push"], registration)
     }
 
-    /// The current epoch, and when the partner's devices were last seen.
+    /// The current epoch, and when the partner last had the app open on each device.
     public func couple() async throws(APIError) -> CoupleInfo {
         try await fetch(["couple"])
     }
@@ -107,7 +107,9 @@ public struct CoupleAPI: Sendable {
         try await exchange(.post, ["events"], event)
     }
 
-    /// The log after a position. The server takes `after` as proof that this device has everything up to there.
+    /// The log after a position. The server takes `after` as proof that this device has everything up to there, and
+    /// the request itself as a sign that the app is open. So this is only for an app on the screen: everything in the
+    /// background uses `peekEvents(after:limit:)`.
     ///
     /// - Parameters:
     ///   - wait: Seconds to wait for something new, at most 25. 0 answers at once.
@@ -118,6 +120,21 @@ public struct CoupleAPI: Sendable {
         var query = ["after": String(seq), "wait": String(wait), "limit": String(limit)]
         query["stateRev"] = stateRev.map { String($0) }
         return try await fetch(["events"], query: query, wait: wait)
+    }
+
+    /// The log after a position, without confirming anything. It creates no receipts, never waits, does not count as an
+    /// open app, and a long poll goes on undisturbed.
+    public func peekEvents(after seq: Int64, limit: Int = 50) async throws(APIError) -> EventsPage {
+        try await fetch(["events"], query: ["after": String(seq), "limit": String(limit), "peek": "1"])
+    }
+
+    /// The event at one position of the log, for a notification that came without its content (`PushEvent.box`).
+    /// Open it with `CoupleKeys.open(_:)`. nil when the server does not have it any more. It confirms nothing.
+    public func event(seq: Int64) async throws(APIError) -> SealedEvent? {
+        let page = try await peekEvents(after: seq - 1, limit: 1)
+        // When this entry is gone, the answer contains the one after it.
+        guard case .event(let event)? = page.items.first, event.seq == seq else { return nil }
+        return event
     }
 
     /// Reports events that arrived through a push notification.
@@ -138,8 +155,10 @@ public struct CoupleAPI: Sendable {
     }
 
     /// Deletes an own value. The partner loses it at once.
-    public func deleteState(_ slot: Slot) async throws(APIError) {
-        _ = try await perform(.delete, ["state", slot.rawValue])
+    ///
+    /// - Parameter time: The server ignores the deletion when it has a later value.
+    public func deleteState(_ slot: Slot, at time: Timestamp) async throws(APIError) {
+        _ = try await perform(.delete, ["state", slot.rawValue], query: ["at": String(time.milliseconds)])
     }
 
     // MARK: - Files
@@ -253,7 +272,8 @@ public struct CoupleAPI: Sendable {
 }
 
 extension String {
-    fileprivate var escapedForURL: String {
+    /// Percent-encoded UTF-8. Only the characters that mean nothing in a URL stay as they are.
+    var escapedForURL: String {
         var result = ""
         for byte in utf8 {
             switch byte {

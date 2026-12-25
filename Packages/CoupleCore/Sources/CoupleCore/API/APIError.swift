@@ -14,6 +14,10 @@ public enum APIError: Error, Sendable, Hashable {
     case notFound(String)
     /// 409: the invitation was used already, or there are two people already.
     case conflict(String)
+    /// 409 with the code `stale_epoch`: the content was encrypted with a key from before a new pairing.
+    case staleEpoch
+    /// 409 with the code `stale_settings`: the value was made with old sharing settings, or there are none yet.
+    case staleSettings
     /// 410 with the code `unpaired`: the pair was deleted.
     case unpaired
     /// 413
@@ -36,6 +40,8 @@ public enum APIError: Error, Sendable, Hashable {
     public var advice: RetryAdvice {
         switch self {
         case .badRequest, .forbidden, .notFound, .conflict, .tooLarge: return .never
+        case .staleEpoch: return .renewKey
+        case .staleSettings: return .renewSettings
         case .unauthorized: return .pairAgain
         case .unpaired: return .wipe
         case .rateLimited(let seconds): return seconds.map { .after(seconds: $0) } ?? .backoff
@@ -52,6 +58,10 @@ public enum RetryAdvice: Sendable, Hashable {
     case backoff
     /// Repeat it, but not before this many seconds have passed.
     case after(seconds: Double)
+    /// Wait for the new key, encrypt the content again and repeat it.
+    case renewKey
+    /// Fetch the sharing settings, make the value again and repeat it.
+    case renewSettings
     /// Stop polling and ask the user to pair again.
     case pairAgain
     /// Stop, delete everything on this device and go back to the pairing screen.
@@ -81,6 +91,8 @@ extension APIError {
         case 401: self = .unauthorized
         case 403: self = .forbidden(text)
         case 404: self = .notFound(text)
+        case 409 where code == "stale_epoch": self = .staleEpoch
+        case 409 where code == "stale_settings": self = .staleSettings
         case 409: self = .conflict(text)
         case 410 where code == "unpaired": self = .unpaired
         case 413: self = .tooLarge

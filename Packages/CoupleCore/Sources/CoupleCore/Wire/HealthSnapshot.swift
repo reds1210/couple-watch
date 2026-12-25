@@ -1,6 +1,6 @@
 import Foundation
 
-/// The `health` state: only what its owner shares, each item with its own time of measurement.
+/// The `health` state: what its owner shares, each item with its own time of measurement.
 ///
 /// An item that cannot be read is treated as missing, so one new or damaged item never hides the others.
 public struct HealthSnapshot: Sendable, Hashable {
@@ -25,11 +25,11 @@ public struct HealthSnapshot: Sendable, Hashable {
     /// Minutes in daylight.
     public var daylight: HealthValue?
 
-    /// An empty snapshot. Set the items that are shared.
+    /// An empty snapshot. Set the items that are known. `SyncEngine.share(_:)` leaves out what is switched off.
     public init() {}
 }
 
-/// The items of a `HealthSnapshot`, for sharing switches. The raw value is the name on the wire.
+/// The items of a `HealthSnapshot`. The raw value is the name on the wire. See `SharingItem` for the switches.
 public enum HealthItem: String, Codable, Sendable, Hashable, CaseIterable {
     case heartRate = "hr"
     case restingHeartRate = "rhr"

@@ -3,6 +3,7 @@ import Foundation
 /// The decrypted content of one state value (section 9 of the protocol).
 public enum StateBody: Sendable, Hashable {
     case profile(Profile)
+    case settings(SharingSettings)
     case health(HealthSnapshot)
     case trend(HealthTrend)
     case location(SharedLocation)
@@ -14,6 +15,7 @@ public enum StateBody: Sendable, Hashable {
     public init(slot: Slot, plaintext: Data) throws {
         switch slot {
         case .profile: self = .profile(try WireJSON.decode(Profile.self, from: plaintext))
+        case .settings: self = .settings(try WireJSON.decode(SharingSettings.self, from: plaintext))
         case .health: self = .health(try WireJSON.decode(HealthSnapshot.self, from: plaintext))
         case .trend: self = .trend(try WireJSON.decode(HealthTrend.self, from: plaintext))
         case .location: self = .location(try WireJSON.decode(SharedLocation.self, from: plaintext))
@@ -27,6 +29,7 @@ public enum StateBody: Sendable, Hashable {
     public func plaintext() throws -> Data {
         switch self {
         case .profile(let content): return try WireJSON.encode(Versioned(content))
+        case .settings(let content): return try WireJSON.encode(Versioned(content))
         case .health(let content): return try WireJSON.encode(Versioned(content))
         case .trend(let content): return try WireJSON.encode(Versioned(content))
         case .location(let content): return try WireJSON.encode(Versioned(content))
@@ -40,12 +43,33 @@ public enum StateBody: Sendable, Hashable {
     public var slot: Slot {
         switch self {
         case .profile: return .profile
+        case .settings: return .settings
         case .health: return .health
         case .trend: return .trend
         case .location: return .location
         case .mood: return .mood
         case .cycle: return .cycle
         case .shared: return .shared
+        }
+    }
+
+    /// What the partner may see of this value with these settings. nil when nothing of it is shared.
+    ///
+    /// `SyncEngine.share(_:)` does this by itself.
+    public func limited(to settings: SharingSettings) -> StateBody? {
+        switch self {
+        case .health(let content):
+            let shared = content.limited(to: settings.healthItems)
+            return shared.isEmpty ? nil : .health(shared)
+        case .trend(let content):
+            let shared = content.limited(to: settings.healthItems)
+            return shared.isEmpty ? nil : .trend(shared)
+        case .location:
+            return settings.items.contains(.location) ? self : nil
+        case .cycle:
+            return settings.items.contains(.cycle) ? self : nil
+        case .profile, .settings, .mood, .shared:
+            return self
         }
     }
 }
@@ -86,11 +110,16 @@ public struct Profile: Codable, Sendable, Hashable {
     /// nil when the name is missing or this system does not know it.
     public var timeZone: TimeZone? { timeZoneName.flatMap(TimeZone.init(identifier:)) }
 
-    /// Whether the person has quiet hours now, on their own clock.
+    /// Whether the person has quiet hours at `time`, on their own clock.
     ///
     /// - Parameter fallback: The time zone to use when the profile has none that is known here.
     public func isQuiet(at time: Timestamp, fallback: TimeZone = .current) -> Bool {
-        quietHours?.contains(time, in: timeZone ?? fallback) ?? false
+        quietEnd(at: time, fallback: fallback) != nil
+    }
+
+    /// When the quiet hours end that the person has at `time`. nil when they have none then.
+    public func quietEnd(at time: Timestamp, fallback: TimeZone = .current) -> Timestamp? {
+        quietHours?.end(at: time, in: timeZone ?? fallback)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -123,9 +152,18 @@ public struct HealthTrend: Codable, Sendable, Hashable {
         public var temperature: Double?
         public var steps: Double?
 
-        /// A day without values. Set the ones that are shared.
+        /// A day without values. Set the ones that are known.
         public init(day: CalendarDay) {
             self.day = day
+        }
+
+        /// The value of each item that a trend can show.
+        fileprivate static var values: [(HealthItem, WritableKeyPath<Day, Double?>)] {
+            [
+                (.sleep, \.sleep), (.heartRate, \.heartRate), (.restingHeartRate, \.restingHeartRate),
+                (.heartRateVariability, \.heartRateVariability), (.bloodOxygen, \.bloodOxygen),
+                (.respiratoryRate, \.respiratoryRate), (.temperature, \.temperature), (.steps, \.steps),
+            ]
         }
 
         private enum CodingKeys: String, CodingKey {
@@ -161,6 +199,23 @@ public struct HealthTrend: Codable, Sendable, Hashable {
     public init(days: [Day]) {
         self.days = Array(days.sorted { $0.day < $1.day }.suffix(WireLimits.maximumTrendDays))
     }
+
+    /// The same days with only the shared items.
+    public func limited(to sharedItems: Set<HealthItem>) -> HealthTrend {
+        HealthTrend(
+            days: days.map { day in
+                var day = day
+                for (item, value) in Day.values where !sharedItems.contains(item) { day[keyPath: value] = nil }
+                return day
+            })
+    }
+
+    /// The items that have a value on at least one day.
+    public var items: Set<HealthItem> {
+        Set(Day.values.filter { _, value in days.contains { $0[keyPath: value] != nil } }.map { $0.0 })
+    }
+
+    public var isEmpty: Bool { items.isEmpty }
 
     private enum CodingKeys: String, CodingKey {
         case days

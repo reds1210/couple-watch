@@ -61,6 +61,16 @@ public enum EventBody: Sendable, Hashable {
         case .unknown: return nil
         }
     }
+
+    /// The switch that must be on before the partner may get an event of this type. nil for everything that a person
+    /// sends on purpose.
+    public var sharingItem: SharingItem? {
+        switch self {
+        case .alert: return .alert
+        case .arrive: return .location
+        case .touch, .beat, .live, .mood, .doodle, .voice, .unknown: return nil
+        }
+    }
 }
 
 extension CoupleEvent: Codable {
@@ -133,6 +143,9 @@ public struct TouchBody: Codable, Sendable, Hashable {
 
 /// `live`: an invitation to join a live session.
 public struct LiveInvitation: Codable, Sendable, Hashable {
+    /// An invitation is valid for two minutes.
+    public static let lifetime: Milliseconds = 120_000
+
     /// The session to pass to `LiveChannel`.
     public var session: String
     public var kind: LiveKind
@@ -160,6 +173,8 @@ public struct LiveKind: RawRepresentable, Codable, Sendable, Hashable {
     public static let hold = LiveKind(rawValue: "hold")
     public static let breathe = LiveKind(rawValue: "breathe")
     public static let workout = LiveKind(rawValue: "workout")
+    /// A date: both watches record for themselves, and the session only carries `join`, `later` and `bye`.
+    public static let date = LiveKind(rawValue: "date")
 }
 
 /// How someone feels. A value that is not in `all` may come from a newer version: show it as if there was no mood.

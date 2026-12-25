@@ -53,12 +53,6 @@ public struct ServerClock: Sendable, Hashable {
     /// The server time at a moment on the device clock.
     public func serverTime(at deviceTime: Timestamp) -> Timestamp { deviceTime + offset }
 
-    /// The server time at a moment on the device clock, if the estimate is as wrong as it can be: the server clock
-    /// did not show more than this.
-    public func latestServerTime(at deviceTime: Timestamp) -> Timestamp {
-        serverTime(at: deviceTime) + (best?.error(at: deviceTime) ?? 0)
-    }
-
     /// The moment on the device clock at which the server has this time.
     public func deviceTime(at serverTime: Timestamp) -> Timestamp { serverTime - offset }
 }

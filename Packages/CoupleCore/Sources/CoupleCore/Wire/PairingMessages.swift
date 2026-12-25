@@ -223,7 +223,7 @@ extension PushRegistration: Codable {
 public struct CoupleInfo: Codable, Sendable, Hashable {
     public struct Device: Codable, Sendable, Hashable {
         public var kind: DeviceKind
-        /// When the device last talked to the server, if it ever did.
+        /// When the device last had the app open, if it ever did. Work in the background does not count.
         public var lastSeenAt: Timestamp?
 
         public init(kind: DeviceKind, lastSeenAt: Timestamp? = nil) {
@@ -247,6 +247,11 @@ public struct CoupleInfo: Codable, Sendable, Hashable {
         self.paired = paired
         self.partnerDevices = partnerDevices
         self.now = now
+    }
+
+    /// True when the partner has the app open right now: on one of their devices it was open during the last 30 seconds.
+    public var isPartnerActive: Bool {
+        partnerDevices.contains { device in device.lastSeenAt.map { now - $0 <= 30_000 } ?? false }
     }
 
     private enum CodingKeys: String, CodingKey {

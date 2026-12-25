@@ -63,12 +63,20 @@ struct Outbox: Sendable {
         items.contains { $0.id == item.id && $0.order == item.order }
     }
 
-    func contains(id: String) -> Bool {
-        items.contains { $0.id == id }
+    var firstEvent: OutboxItem? {
+        items.first { $0.isEvent }
     }
 
-    func first(isEvent: Bool) -> OutboxItem? {
-        items.first { $0.isEvent == isEvent }
+    /// The change of the sharing settings, or else the oldest state value.
+    ///
+    /// The settings overtake everything else. Otherwise a value that was made before could still leave the device with
+    /// something that was switched off in the meantime.
+    var firstState: OutboxItem? {
+        sharingChange ?? items.first { !$0.isEvent }
+    }
+
+    var sharingChange: OutboxItem? {
+        items.first { if case .changeSharing = $0.content { true } else { false } }
     }
 
     mutating func removeAll() {
@@ -92,6 +100,9 @@ extension OutboxItem {
         case .putState(let slot, let writtenAt, let box):
             guard let box = reseal(box, as: .state(slot)) else { return nil }
             item.content = .putState(slot: slot, writtenAt: writtenAt, box: box)
+        case .changeSharing(let writtenAt, let box):
+            guard let box = reseal(box, as: .state(.settings)) else { return nil }
+            item.content = .changeSharing(writtenAt: writtenAt, box: box)
         case .deleteState:
             break
         }
@@ -107,6 +118,7 @@ extension OutboxItem {
         switch content {
         case .event(_, let box): return opens(box, as: .event(id: id))
         case .putState(let slot, _, let box): return opens(box, as: .state(slot))
+        case .changeSharing(_, let box): return opens(box, as: .state(.settings))
         case .deleteState: return true
         }
     }
