@@ -1,0 +1,226 @@
+{
+  "sourceLanguage" : "zh-Hant",
+  "strings" : {
+    "%@ %@，%@" : {
+      "comment" : "VoiceOver: name of a health value, the value, and when it was measured.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@，%3$@"
+          }
+        }
+      }
+    },
+    "%@今天" : {
+      "comment" : "Title of the page with today's numbers. The variable is the partner's name.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@今天"
+          }
+        }
+      }
+    },
+    "%lld 分" : {
+      "comment" : "Minutes since a measurement, for a narrow table column.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分"
+          }
+        }
+      }
+    },
+    "%lld 分鐘前" : {
+      "comment" : "Minutes since something happened.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分鐘前"
+          }
+        }
+      }
+    },
+    "%lld 小時前" : {
+      "comment" : "Hours since something happened.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 小時前"
+          }
+        }
+      }
+    },
+    "%lld 時" : {
+      "comment" : "Hours since a measurement, for a narrow table column.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 時"
+          }
+        }
+      }
+    },
+    "%lld 秒前" : {
+      "comment" : "Seconds since the last live heart rate.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 秒前"
+          }
+        }
+      }
+    },
+    "今早" : {
+      "comment" : "Time of a value that is known since waking up today.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今早"
+          }
+        }
+      }
+    },
+    "剛剛" : {
+      "comment" : "Something happened less than a minute ago.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剛剛"
+          }
+        }
+      }
+    },
+    "呼吸" : {
+      "comment" : "Name of a health value: breathing rate.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呼吸"
+          }
+        }
+      }
+    },
+    "平靜" : {
+      "comment" : "Mood: calm.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平靜"
+          }
+        }
+      }
+    },
+    "心率" : {
+      "comment" : "Name of a health value: heart rate.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心率"
+          }
+        }
+      }
+    },
+    "昨晚" : {
+      "comment" : "Time of a value that was measured during last night.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨晚"
+          }
+        }
+      }
+    },
+    "步數" : {
+      "comment" : "Name of a health value: step count.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步數"
+          }
+        }
+      }
+    },
+    "睡 %@" : {
+      "comment" : "Sleep duration on a small watch, where the full word does not fit.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "睡 %@"
+          }
+        }
+      }
+    },
+    "睡眠" : {
+      "comment" : "Name of a health value: sleep duration.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "睡眠"
+          }
+        }
+      }
+    },
+    "睡眠 %@" : {
+      "comment" : "Sleep duration, for example 7:12.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "睡眠 %@"
+          }
+        }
+      }
+    },
+    "血氧" : {
+      "comment" : "Name of a health value: blood oxygen.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血氧"
+          }
+        }
+      }
+    },
+    "變異" : {
+      "comment" : "Name of a health value: heart rate variability. Two characters, to fit a table.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "變異"
+          }
+        }
+      }
+    },
+    "靜止" : {
+      "comment" : "Name of a health value: resting heart rate. Two characters, to fit a table.",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "靜止"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
