@@ -116,7 +116,7 @@ export function createSigningRequest(folder) {
   const key = join(folder, "private-key.pem");
   const request = join(folder, "request.csr");
   execFileSync("openssl", [
-    "req", "-new", "-newkey", "rsa:2048", "-sha256", "-noenc",
+    "req", "-new", "-newkey", "rsa:2048", "-sha256", "-nodes",
     "-keyout", key, "-out", request, "-subj", "/CN=Couple distribution",
   ], { stdio: "ignore" });
   return { key, request };

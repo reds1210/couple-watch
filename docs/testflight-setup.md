@@ -47,7 +47,7 @@ export ASC_KEY_PATH=~/Downloads/AuthKey_金鑰的ID.p8
 node scripts/signing/appstoreconnect.mjs certificate ~/couple-signing
 ```
 
-腳本會產生私密金鑰、向 Apple 申請一張 Apple Distribution 憑證，並寫出 `distribution.p12.base64` 與 `password.txt`。它不會撤銷任何既有的憑證；一個帳號的發佈憑證數量有上限，額滿時 Apple 會拒絕，要自己到網頁上決定撤銷哪一張。
+腳本會產生私密金鑰、向 Apple 申請一張 Apple Distribution 憑證，並寫出 `distribution.p12.base64` 與 `password.txt`。它不會撤銷任何既有的憑證；一個帳號的發佈憑證數量有上限，額滿時 Apple 會拒絕，要自己到網頁上決定撤銷哪一張。如果帳號裡已經有別的 App 在用的憑證，撤銷前先想清楚。
 
 ## 5. 設定 GitHub
 
@@ -69,14 +69,14 @@ Team ID 在 <https://developer.apple.com/account> 的 Membership details。設�
 
 ## 6. 只能在網頁上做的事
 
-先執行一次 `testflight` workflow。它會自動登記七個識別碼，並開啟推播、App Groups 與 HealthKit，然後在封存時失敗，因為下面這些還沒做。接著到 [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources) → Identifiers：
+先執行一次 `testflight` workflow，不要勾選 `location_push`。它會登記六個識別碼（`.location` 除外），開啟推播、App Groups 與 HealthKit，然後在封存時失敗，因為下面這些還沒做。接著到 [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources) → Identifiers：
 
 1. **App Group**：按新增 → App Groups，識別碼填 `group.{基本}`。
-2. **把群組指定給七個識別碼**：逐一打開 App ID，在 App Groups 旁按 Configure，勾選剛才的群組並儲存。
+2. **把群組指定給每一個識別碼**：逐一打開 App ID，在 App Groups 旁按 Configure，勾選剛才的群組並儲存。
 3. **位置推播**：這是需要 Apple 核准的功能，不保證通過。
    - 打開 `{基本}` → Capability Requests 分頁 → Location Push Service Extension → Request，說明這是兩個人互相同意分享位置的 App。
-   - 核准之後，到 `{基本}` 與 `{基本}.location` 的 Capabilities 分頁開啟它。
    - 核准之前，執行 workflow 時不要勾選 `location_push`，其他功能照樣可以測試。
+   - 核准之後，勾選 `location_push` 執行一次，讓腳本登記 `{基本}.location`（這次會失敗）。再到 `{基本}` 與 `{基本}.location` 的 Capabilities 分頁開啟位置推播，並把群組也指定給 `{基本}.location`，然後重新執行。
 4. **App 紀錄**：App Store Connect → Apps → 新增 → New App。平台選 iOS（手錶 App 包含在裡面），主要語言選繁體中文，Bundle ID 選 `{基本}`。
 
 改過 App ID 的功能之後，舊的描述檔會失效。腳本下次執行時會自動換新的，不用手動處理。
@@ -92,7 +92,7 @@ Team ID 在 <https://developer.apple.com/account> 的 Membership details。設�
 
 ## 8. 之後的維護
 
-- 憑證一年到期。到期前重做第 4 步，再更新兩個 `DISTRIBUTION_P12_*` 祕密。已經裝在手機上的測試版不受影響。
+- 憑證一年到期，之後就不能再上傳新版本。到期前重做第 4 步，再更新兩個 `DISTRIBUTION_P12_*` 祕密。如果 Apple 說數量已滿，要先在網頁上撤銷舊的那張。
 - TestFlight 的每個版本 90 天後失效，要重新發佈。
 - 描述檔由腳本管理，名稱是 `Couple CI {識別碼}`。它只會刪除自己建立的描述檔。
 

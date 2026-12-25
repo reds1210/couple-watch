@@ -9,6 +9,8 @@
 #
 # The logs of this public repo can be read by everybody, and a certificate carries the legal name of its owner.
 # So xcodebuild writes to a file, and only filtered error lines are shown.
+#
+# Written from Apple's documentation, with https://github.com/martinkearn/wiggle-room (MIT License) as a reference.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -55,8 +57,9 @@ printf '%s' "$ASC_KEY_P8" > "$work/api-key.p8"
 printf '%s' "$DISTRIBUTION_P12_BASE64" | base64 --decode > "$work/distribution.p12"
 /usr/bin/openssl pkcs12 -in "$work/distribution.p12" -passin env:DISTRIBUTION_P12_PASSWORD -clcerts -nokeys \
   > "$work/certificate.pem" 2> /dev/null
-# The common name is "Apple Distribution: <legal name> (<team>)". The name must never reach the log.
-owner="$(/usr/bin/openssl x509 -in "$work/certificate.pem" -noout -subject -nameopt multiline |
+# The common name is "Apple Distribution: <legal name> (<team>)". The name must never reach the log, whatever its
+# alphabet, so it is read without escapes.
+owner="$(/usr/bin/openssl x509 -in "$work/certificate.pem" -noout -subject -nameopt multiline,utf8,-esc_msb |
   sed -n -e 's/^ *commonName *= *//' -e 's/^Apple Distribution: \(.*\) (.*)$/\1/p')"
 if [ -z "$owner" ]; then
   echo "::error::DISTRIBUTION_P12_BASE64 does not contain an Apple Distribution certificate"
@@ -95,6 +98,9 @@ quietly "Check the signatures" codesign --verify --deep --strict "$archive/Produ
 
 # MARK: Upload
 
+suffixes=("" .widgets .notify .watchkitapp .watchkitapp.widgets .watchkitapp.notify)
+if [ "${LOCATION_PUSH:-true}" != false ]; then suffixes+=(.location); fi
+
 options="$work/ExportOptions.plist"
 {
   cat << PLIST
@@ -112,7 +118,7 @@ options="$work/ExportOptions.plist"
   <key>provisioningProfiles</key>
   <dict>
 PLIST
-  for suffix in "" .widgets .notify .location .watchkitapp .watchkitapp.widgets .watchkitapp.notify; do
+  for suffix in "${suffixes[@]}"; do
     echo "    <key>$APP_BUNDLE_ID$suffix</key><string>Couple CI $APP_BUNDLE_ID$suffix</string>"
   done
   cat << PLIST
