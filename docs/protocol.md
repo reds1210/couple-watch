@@ -1,0 +1,264 @@
+# Couple 通訊協定 v1
+
+伺服器、手錶、手機、測試工具都以這份文件為準。要改行為，先改這裡，再改程式。
+
+原則：
+- 伺服器只轉送與暫存**密文**，看得到「誰、何時、多大、要不要通知」，看不到內容。
+- 手錶只能用 HTTPS（真機會擋 WebSocket），所以即時資料一律用長輪詢。
+- 每個寫入動作都可以安全重送：客戶端自帶 ID，伺服器去重。
+
+## 1. 名詞與編碼
+
+| 名稱 | 說明 |
+|---|---|
+| `coupleId` | 16 個隨機位元組，base64url 無填充（22 字） |
+| `member` | `"a"` 是建立者，`"b"` 是加入者 |
+| `deviceId` | 16 個隨機位元組，base64url |
+| `kind` | `"phone"` 或 `"watch"` |
+| `K` | 兩人共用的 32 位元組金鑰，**永遠不送到伺服器** |
+| `epoch` | 金鑰版本，從 1 開始，重新配對時加 1 |
+
+- 二進位一律 base64url 無填充；時間一律是 Unix 毫秒整數；ID 是小寫 UUID。
+- JSON 用 UTF-8。未知欄位要忽略，未知的事件 `type` 要略過而不是報錯。
+
+## 2. 金鑰與加密
+
+```
+subkey(purpose, sender) = HKDF-SHA256(
+    ikm  = K,
+    salt = utf8(coupleId),
+    info = utf8("couple/v1/" + purpose + "/" + sender),
+    length = 32)
+```
+
+`purpose` 是 `event`、`state`、`live`、`blob`；`sender` 是 `a` 或 `b`。
+
+```
+box = base64url( nonce(12) || ciphertext || tag(16) )      // 同 CryptoKit 的 SealedBox.combined
+AES-256-GCM(key = subkey, nonce = 隨機 12 位元組, aad = utf8(AAD))
+```
+
+| 用途 | AAD |
+|---|---|
+| event | `couple/v1\|event\|{coupleId}\|{epoch}\|{sender}\|{eventId}` |
+| state | `couple/v1\|state\|{coupleId}\|{epoch}\|{sender}\|{slot}` |
+| live | `couple/v1\|live\|{coupleId}\|{epoch}\|{sender}\|{session}\|{n}` |
+| blob | `couple/v1\|blob\|{coupleId}\|{epoch}\|{sender}\|{blobId}` |
+
+`shared` 這個 state 欄位兩人都能寫，`sender` 用最後寫入的人。
+
+配對確認碼（兩支手機要顯示相同的六位數）：
+
+```
+sas = HKDF-SHA256(ikm = K, salt = utf8(coupleId), info = "couple/v1/sas", length = 4)
+code = (sas 以 big-endian uint32 解讀) mod 1000000，補零到六位
+```
+
+限制：沒有前向保密；伺服器仍看得到時間與大小。
+
+## 3. 配對
+
+1. A 的手機呼叫 `POST /v1/couples`，取得 `coupleId`、自己的裝置憑證與一次性的恢復密鑰登記。
+2. A 產生 X25519 金鑰對與 32 位元組的 `inviteSecret`，呼叫 `POST /v1/invites` 取得 `inviteId`（15 分鐘有效、只能用一次）。
+3. A 顯示 QR 或分享連結，祕密只放在 `#` 之後，不會送到任何伺服器：
+   `couple://invite#v=1&i={inviteId}&k={A 的公鑰}&s={inviteSecret}`
+4. B 掃描後產生 `K`，用 HPKE 封給 A，呼叫 `POST /v1/invites/claim`。
+   - 套件：DHKEM(X25519, HKDF-SHA256)、HKDF-SHA256、ChaCha20Poly1305，PSK 模式
+   - `psk = inviteSecret`、`pskId = utf8(inviteId)`、`info = utf8("couple/v1/pair")`、`aad = utf8(coupleId)`
+   - 明文是 `K`（32 位元組）；`sealed = base64url(enc(32) || ciphertext)`
+5. A 從 `GET /v1/invites/{inviteId}` 取得 `sealed`，解開得到 `K`，呼叫 `POST /v1/invites/confirm`。解不開就取消邀請。
+6. B 從同一個 GET 看到 `confirmed`，配對完成。兩邊顯示六位確認碼。
+
+自己的手錶：手機呼叫 `POST /v1/devices` 取得手錶專用憑證，再用 WatchConnectivity 把憑證、`K`、`epoch` 傳給手錶。
+
+換手機：
+- iCloud 鑰匙圈同步 `{coupleId, member, K, epoch, recoverySecret}`，新手機用 `POST /v1/recover` 換到新憑證。
+- 沒有鑰匙圈：對方呼叫 `POST /v1/invites` 並帶 `"replace": "a"` 或 `"b"`，走一次配對；完成後舊裝置全部失效、`epoch` 加 1。
+
+## 4. 驗證
+
+`Authorization: Bearer {coupleId}.{deviceId}.{secret}`，`secret` 是 32 位元組 base64url。伺服器只存 `SHA-256(secret)`。
+
+Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
+
+## 5. 端點
+
+錯誤格式：`{"error":{"code":"...","message":"..."}}`
+
+| 狀態 | code | 客戶端該做什麼 |
+|---|---|---|
+| 400 | `bad_request` | 不重送 |
+| 401 | `unauthorized` | 停止輪詢，顯示需要重新配對 |
+| 403 | `forbidden` | 不重送 |
+| 404 | `not_found` | 不重送 |
+| 409 | `conflict` | 邀請已用過，或已經有兩個人 |
+| 410 | `unpaired` | 清除本機資料，回到配對畫面 |
+| 413 | `too_large` | 不重送 |
+| 429 | `rate_limited` | 依 `Retry-After` 秒數重送 |
+| 5xx | `server_error` | 指數退避重送 |
+
+### 配對與裝置
+
+| 端點 | 請求 | 回應 |
+|---|---|---|
+| `POST /v1/couples` | `{signupCode, recoveryHash, device:{kind}}` | `201 {coupleId, member:"a", deviceId, token, epoch}` |
+| `POST /v1/invites` | `{replace?}` | `201 {inviteId, expiresAt}` |
+| `POST /v1/invites/claim`（免驗證） | `{inviteId, sealed, recoveryHash, device:{kind}}` | `201 {coupleId, member, deviceId, token, epoch}`，確認前這個憑證只能讀邀請狀態 |
+| `GET /v1/invites/{inviteId}?wait=20` | | `{status:"open"\|"claimed"\|"confirmed"\|"cancelled"\|"expired", sealed?}`，`sealed` 只給邀請人 |
+| `POST /v1/invites/confirm` | `{inviteId}` | `{status:"confirmed", epoch}` |
+| `POST /v1/invites/cancel` | `{inviteId}` | `{status:"cancelled"}` |
+| `POST /v1/devices` | `{kind:"watch"}` | `201 {deviceId, token}`，同一人舊的手錶憑證失效 |
+| `POST /v1/recover`（免驗證） | `{coupleId, member, recoverySecret, device:{kind:"phone"}}` | `201 {deviceId, token, epoch}`，同一人舊的手機憑證失效 |
+| `PUT /v1/devices/me/push` | `{alert?, widgets?, location?, liveStart?, environment}` | `204`；值是 hex token，`null` 代表刪除 |
+| `GET /v1/couple` | | `{member, epoch, paired, partner:{devices:[{kind,lastSeenAt}]}, now}` |
+| `DELETE /v1/couple` | | `204`，立即刪除全部資料；之後雙方都收到 `410` |
+
+`inviteId = {coupleId}.{16 個隨機位元組}`，讓 Worker 能找到對應的物件。`recoveryHash = base64url(SHA-256(recoverySecret))`。
+
+### 事件（有順序、會補收）
+
+`POST /v1/events`
+```json
+{ "id": "uuid", "epoch": 1, "notify": "touch", "box": "..." }
+```
+回應 `{"seq": 42}`。同一個 `id` 重送會得到相同的 `seq`。`box` 上限 64 KB。
+
+| `notify` | 伺服器行為 |
+|---|---|
+| `touch` | 走第 6 節的觸碰路徑 |
+| `message` | 同上，通知文字不同 |
+| `urgent` | 同時推手機與手錶，時效性通知 |
+| `silent` | 不通知，只更新小工具 |
+
+`GET /v1/events?after=41&wait=25&limit=50`
+```json
+{ "items": [
+    {"seq":42,"kind":"event","id":"...","sender":"a","epoch":1,"notify":"touch","box":"...","at":1798214576742},
+    {"seq":43,"kind":"receipt","eventId":"...","device":"watch","at":1798214577100}
+  ],
+  "latest": 43, "stateRev": 17, "now": 1798214577200 }
+```
+- 沒有新項目時最多等 `wait` 秒（上限 25）；有新事件**或** `stateRev` 改變就立刻回應。
+- 帶 `stateRev=17` 查詢參數時，伺服器用它判斷狀態是否有變。
+- 帶著 `after=N` 來輪詢，代表這個裝置已收到 N 以前的全部事件。伺服器對每個事件只在對方**第一次**收到時產生一筆 `receipt`。
+
+`POST /v1/receipts` `{"ids":["..."]}`：通知擴充功能收到推播後回報，回應 `204`。
+
+事件保留 180 天或 5000 筆，先到為準。
+
+### 狀態（只留最新值）
+
+| 端點 | 說明 |
+|---|---|
+| `PUT /v1/state/{slot}` | `{epoch, at, box}` → `{rev}`；`at` 比現有的舊就忽略，回現有 `rev` |
+| `GET /v1/state?since={rev}` | `{rev, slots:[{sender, slot, rev, epoch, at, box, deleted?}]}`，包含兩人的 |
+| `DELETE /v1/state/{slot}` | 只能刪自己的，立即生效 |
+
+`slot`：`profile`、`health`、`trend`、`location`、`mood`、`cycle`、`shared`。`box` 上限 64 KB。
+
+### 檔案
+
+`PUT /v1/blobs/{blobId}`（本文是加密後的二進位，上限 512 KB）→ `204`；`GET /v1/blobs/{blobId}` → 二進位。保留 180 天，總量上限 200 MB，超過先刪最舊的。
+
+### 即時通道（不落地）
+
+- `POST /v1/live/{session}` `{"n": 7, "epoch": 1, "box": "..."}` → `204`。`n` 由發送裝置遞增。
+- `GET /v1/live/{session}?after={cursor}&wait=20` → `{"items":[{"c":12,"sender":"b","n":7,"epoch":1,"box":"...","at":...}], "cursor":12, "now":...}`，只回對方的項目。
+- 只存在記憶體，每人最多保留最近 60 筆；2 分鐘沒有人發送或讀取就清掉。
+
+### 位置查詢
+
+`POST /v1/location/request` → 一律回 `202 {}`。伺服器對對方手機送 `location` 推播（兩次至少間隔 45 秒），對方上傳後 `stateRev` 會改變。**不通知對方被查看**；對方關閉分享時也同樣回 `202`，查看的人只會看到沒有更新。
+
+## 6. 推播
+
+| 種類 | `apns-push-type` | `apns-topic` |
+|---|---|---|
+| 手機通知 | `alert` | `{bundleId}` |
+| 手錶通知 | `alert` | `{bundleId}.watchkitapp` |
+| 手機小工具 | `widgets` | `{bundleId}.push-type.widgets` |
+| 手錶小工具 | `widgets` | `{bundleId}.watchkitapp.push-type.widgets` |
+| 位置 | `location` | `{bundleId}.location-query` |
+
+**觸碰路徑**
+1. 對方手錶正在長輪詢：直接回應，2.5 秒內沒有確認收到才進入第 2 步。
+2. 推對方**手機**。手機鎖著時系統會轉到手錶。
+3. 5 秒內沒有回條，再推對方手錶，`apns-collapse-id` 相同。
+
+不要一開始就推手錶：系統會先等手機最多約 13 秒，反而更慢。路徑要能用設定切換，因為真機探針可能推翻這個順序。
+
+通知內容（伺服器只放通用文字，擴充功能解密後改寫）：
+```json
+{ "aps": { "alert": {"title-loc-key":"push.touch.title","loc-key":"push.touch.body"},
+           "mutable-content": 1, "category": "TOUCH", "thread-id": "couple", "sound": "default" },
+  "e": {"seq":42,"id":"...","s":"a","ep":1,"b":"box"} }
+```
+整包超過 4096 位元組時省略 `b`，由擴充功能用 `GET /v1/events` 取回。
+
+- 簽章用 ES256，權杖快取 45 分鐘，全站共用一份（Apple 會拒絕太頻繁更換的權杖）。
+- 收到 `410` 或 `BadDeviceToken` 就刪掉那個 token。
+- 小工具推播合併處理，同一裝置至少間隔 15 分鐘。
+
+## 7. 事件內容（解密後）
+
+```json
+{ "v": 1, "type": "touch", "at": 1798214576742, "body": { } }
+```
+
+| `type` | `notify` | `body` |
+|---|---|---|
+| `touch` | touch | `{"p":[0,180,900],"re":"回覆的事件 id，可省略"}`，毫秒位移，最多 24 下、6 秒內、間隔至少 100 |
+| `beat` | message | `{"bpm":[72,73],"step":1000}`，心跳片段，最長 30 秒 |
+| `live` | touch | `{"s":"session","k":"heart"\|"hold"\|"breathe"\|"workout"}`，邀請加入即時通道 |
+| `mood` | message | `{"m":"calm","t":"選填文字，60 字內"}` |
+| `doodle` | message | `{"ar":838,"s":[{"c":0,"w":6,"p":[x,y,t]}]}`，座標 0–1000，`t` 是距開始的毫秒，點連續攤平 |
+| `voice` | message | `{"blob":"blobId","ms":5300}`，AAC 單聲道，最長 30 秒 |
+| `arrive` | message | `{"place":"home","name":"家"}` |
+| `alert` | urgent | `{"k":"hr.high"\|"hr.low"\|"rhythm"\|"fall","v":132,"at":0}` |
+| `card` | message | 約會卡片，階段 5 定義 |
+
+## 8. 即時通道內容（解密後）
+
+| `k` | 內容 |
+|---|---|
+| `hr` | `{"k":"hr","bpm":72,"at":0}`，約每 5 秒一筆 |
+| `hold` | `{"k":"hold","down":true,"at":0}` |
+| `breathe` | `{"k":"breathe","start":0,"p":[4000,2000,6000]}`，`start` 是伺服器時間 |
+| `move` | `{"k":"move","bpm":130,"m":1520,"kcal":88,"at":0}` |
+| `cheer` | `{"k":"cheer","at":0}` |
+| `bye` | `{"k":"bye"}`，離開 |
+
+播放規則：
+- 接收端依 `bpm` 自己打拍子，不逐拍傳送。
+- **量測心率時不能震動**（震動會暫停量測），所以按住螢幕才播放，放開就繼續量。
+- 15 秒沒有新的 `hr`，畫面要顯示「重新連線」，不能繼續假裝有心跳。
+
+## 9. 狀態內容（解密後）
+
+`health`：只放本人有開啟分享的項目，每項都有自己的量測時間。
+```json
+{ "v":1,
+  "hr":{"v":72,"at":0}, "rhr":{"v":58,"at":0}, "hrv":{"v":45,"k":"rmssd","at":0},
+  "spo2":{"v":97,"at":0}, "resp":{"v":14.5,"at":0}, "temp":{"v":0.2,"at":0},
+  "sleep":{"start":0,"end":0,"core":210,"deep":62,"rem":95,"awake":12},
+  "steps":{"v":6120,"at":0}, "rings":{"move":[320,500],"ex":[20,30],"stand":[8,12],"at":0},
+  "noise":{"v":61,"at":0}, "light":{"v":34,"at":0} }
+```
+`temp` 是與個人基準的差（°C）；`sleep` 的長度單位是分鐘；`noise` 是 dBA。
+
+| slot | 內容 |
+|---|---|
+| `trend` | `{"v":1,"days":[{"d":"2026-12-26","sleep":412,"rhr":58,"hrv":45,"steps":6120}]}`，最多 7 天 |
+| `location` | `{"v":1,"lat":0,"lon":0,"acc":12,"at":0,"tz":"Asia/Taipei"}` |
+| `mood` | `{"v":1,"m":"calm","at":0}` |
+| `cycle` | `{"v":1,"last":[{"start":"2026-12-01","end":"2026-12-05"}],"next":{"start":"2026-12-29","range":3}}`，`next` 是推算 |
+| `profile` | `{"v":1,"name":"暱稱","color":3,"quiet":["23:00","07:30"]}` |
+| `shared` | `{"v":1,"since":"2024-05-20","dates":[{"id":"...","name":"...","date":"...","yearly":true}]}` |
+
+## 10. 限制值
+
+| 項目 | 值 |
+|---|---|
+| 每個裝置寫入 | 每分鐘 60 次（即時通道每秒 5 次） |
+| 同時長輪詢 | 每個裝置每種 1 個，新的會讓舊的立刻結束 |
+| 時鐘 | 客戶端用 `now` 與往返時間估計誤差，同步呼吸以伺服器時間為準 |

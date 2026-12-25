@@ -1,0 +1,66 @@
+name: core
+
+on:
+  push:
+    paths:
+      - "Packages/CoupleCore/**"
+      - "docs/test-vectors/**"
+      - "server/**"
+      - "tools/**"
+      - ".github/workflows/core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swift:
+    name: CoupleCore (Swift on Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check package exists
+        id: pkg
+        run: |
+          if [ -f Packages/CoupleCore/Package.swift ]; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Swift version
+        run: swift --version
+      - name: Cache build
+        if: steps.pkg.outputs.found == 'true'
+        uses: actions/cache@v4
+        with:
+          path: Packages/CoupleCore/.build
+          key: core-${{ runner.os }}-${{ hashFiles('Packages/CoupleCore/Package.swift') }}
+      - name: Test
+        if: steps.pkg.outputs.found == 'true'
+        working-directory: Packages/CoupleCore
+        run: swift test
+
+  server:
+    name: Server (Node)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check package exists
+        id: pkg
+        run: |
+          if [ -f server/package.json ]; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@v5
+        if: steps.pkg.outputs.found == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install and test
+        if: steps.pkg.outputs.found == 'true'
+        working-directory: server
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
