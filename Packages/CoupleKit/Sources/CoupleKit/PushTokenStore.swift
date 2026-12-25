@@ -19,6 +19,14 @@ public enum PushTokenStore {
         defaults?.string(forKey: key(kind))
     }
 
+    public static func all() -> [PushTokenKind: String] {
+        var tokens: [PushTokenKind: String] = [:]
+        for kind in PushTokenKind.allCases {
+            tokens[kind] = token(for: kind)
+        }
+        return tokens
+    }
+
     static func hexString(_ data: Data) -> String {
         data.map { String(format: "%02x", $0) }.joined()
     }

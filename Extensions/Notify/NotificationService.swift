@@ -1,3 +1,4 @@
+import CoupleKit
 import UserNotifications
 
 /// Notification service extension of both the iPhone and the watch app.
@@ -10,6 +11,7 @@ final class NotificationService: UNNotificationServiceExtension {
         _ request: UNNotificationRequest,
         withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void
     ) {
+        PushArrival(userInfo: request.content.userInfo).log(at: "service-extension")
         self.contentHandler = contentHandler
         bestAttempt = request.content
         deliver()

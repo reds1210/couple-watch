@@ -6,7 +6,7 @@ import PackageDescription
 let package = Package(
     name: "CoupleKit",
     // macOS is only here so that `swift test` can run in CI without a simulator.
-    platforms: [.iOS("27.0"), .watchOS("27.0"), .macOS("15.0")],
+    platforms: [.iOS("27.0"), .watchOS("27.0"), .macOS("27.0")],
     products: [
         .library(name: "CoupleKit", targets: ["CoupleKit"])
     ],
