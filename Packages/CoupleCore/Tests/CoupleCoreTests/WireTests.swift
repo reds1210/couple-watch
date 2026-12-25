@@ -356,7 +356,7 @@ extension Int {
         #expect(newer.text == "zzz")
         #expect(Mood.all.count == 12)
         #expect(Set(Mood.all).count == 12)
-        #expect(Mood.all.allSatisfy(\.isKnown))
+        #expect(Mood.all.allSatisfy { $0.isKnown })
         // Sixty characters, not sixty bytes, and never half an emoji.
         let long = MoodBody(mood: .miss, text: String(repeating: "👩‍❤️‍👨", count: 61))
         #expect(long.text == String(repeating: "👩‍❤️‍👨", count: 60))
