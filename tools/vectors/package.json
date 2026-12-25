@@ -1,0 +1,15 @@
+{
+  "name": "couple-test-vectors",
+  "private": true,
+  "type": "module",
+  "description": "Generates docs/test-vectors/v1.json so TypeScript and Swift can prove they agree",
+  "scripts": {
+    "generate": "node generate.mjs",
+    "check": "node generate.mjs --check"
+  },
+  "dependencies": {
+    "@hpke/chacha20poly1305": "^1.6.0",
+    "@hpke/core": "^1.7.0",
+    "@hpke/dhkem-x25519": "^1.6.0"
+  }
+}
