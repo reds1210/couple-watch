@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The 24-hour dial of the partner's day (docs/design.md, section 4). It fills the largest square it gets; use
-/// `DialGeometry.side(forRadius:)` for an exact radius and `overlay` for the texts in the middle.
+/// The 24-hour dial of the partner's day (docs/design.md, section 4). Use `overlay` for the texts in the middle.
 ///
 /// The dial is hidden from VoiceOver. The screen that shows it has to describe it in one sentence.
 public struct DayDial: View, Animatable {
@@ -27,10 +26,13 @@ public struct DayDial: View, Animatable {
     }
 
     public var model: DayDialModel
+    /// `R` of the design, usually `ScreenMetrics.dialRadius`. `nil` fills the space that is offered.
+    public var radius: CGFloat?
     public var layers: Layers
 
-    public init(_ model: DayDialModel, layers: Layers = .all) {
+    public init(_ model: DayDialModel, radius: CGFloat? = nil, layers: Layers = .all) {
         self.model = model
+        self.radius = radius
         self.layers = layers
     }
 
@@ -44,14 +46,7 @@ public struct DayDial: View, Animatable {
     }
 
     public var body: some View {
-        Canvas { context, size in
-            let geometry = DialGeometry(fitting: size)
-            context.drawLayer { layer in
-                draw(with: DialPainter(context: layer, geometry: geometry))
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .accessibilityHidden(true)
+        DialCanvas(radius: radius) { draw(with: $0) }
     }
 
     private func draw(with painter: DialPainter) {

@@ -27,7 +27,7 @@ public struct DialGeometry: Sendable, Equatable {
         )
     }
 
-    /// Side of the square view in which `init(fitting:)` gives a dial with this radius.
+    /// Side of the smallest square that holds a dial with this radius completely.
     public static func side(forRadius radius: CGFloat) -> CGFloat {
         radius * 2 * (referenceRadius + overhang) / referenceRadius
     }

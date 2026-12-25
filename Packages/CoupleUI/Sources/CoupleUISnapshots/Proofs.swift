@@ -9,8 +9,7 @@ import SwiftUI
 struct PartnerProof: View {
     var body: some View {
         CoupleScreen { metrics in
-            DayDial(Demo.dayDial)
-                .frame(width: DialGeometry.side(forRadius: metrics.dialRadius))
+            DayDial(Demo.dayDial, radius: metrics.dialRadius)
                 .overlay { readout(unit: metrics.dialRadius / DialGeometry.referenceRadius) }
                 .position(metrics.watchDialCenter)
                 .overlay(alignment: .topLeading) {
@@ -30,7 +29,7 @@ struct PartnerProof: View {
                         Text(verbatim: Demo.mood)
                     }
                     .typeStyle(.label)
-                    .frame(height: 36)
+                    .frame(height: 35)
                     .padding(.horizontal, metrics.value(20, 22))
                 }
         }
@@ -43,7 +42,7 @@ struct PartnerProof: View {
                 .typeStyle(.dialNumber)
             Text(verbatim: "BPM")
                 .font(.b612(.bold, size: 11.5 * unit, relativeTo: .caption))
-                .padding(.top, -2 * unit)
+                .padding(.top, -2.5 * unit)
             Text(verbatim: TimeWording.text(for: Demo.heartRateTime, now: Demo.now))
                 .font(.b612(.regular, size: 11.5 * unit, relativeTo: .caption))
                 .foregroundStyle(Palette.mist)
@@ -59,12 +58,12 @@ struct NumbersProof: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: L10n.today(Demo.partnerName))
                     .typeStyle(.title)
-                    .frame(height: metrics.watchClockCenter * 2)
+                    .frame(height: metrics.watchClockCenter * 2 + 2)
                     .padding(.leading, 5)
-                    .padding(.bottom, -5)
+                    .padding(.bottom, -7)
                 ForEach(Demo.weekRows) { row in
+                    Hairline()
                     WeekRangeRow(row, now: Demo.now, calendar: Demo.partnerCalendar)
-                        .overlay(alignment: .top) { Hairline() }
                 }
             }
             .padding(.leading, metrics.value(16, 18))

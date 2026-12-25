@@ -29,24 +29,23 @@ public struct WeekRangeBar: View {
 
     public var body: some View {
         Canvas { context, size in
-            let dotRadius: CGFloat = 3
-            let gap: CGFloat = 1.75
-            let y = size.height / 2
-            let x = dotRadius + (size.width - dotRadius * 2) * CGFloat(range.position)
-            let segments: [(start: CGFloat, end: CGFloat)] = [
-                (0, x - dotRadius - gap),
-                (x + dotRadius + gap, size.width),
-            ]
-            var line = Path()
-            for segment in segments where segment.end > segment.start {
-                line.addRect(CGRect(x: segment.start, y: y - 1, width: segment.end - segment.start, height: 2))
+            let line = CGRect(x: 0, y: size.height / 2 - 1, width: size.width, height: 2)
+            let dot = CGPoint(x: 3 + (size.width - 6) * CGFloat(range.position), y: size.height / 2)
+            context.drawLayer { layer in
+                layer.fill(Path(roundedRect: line, cornerRadius: 1), with: .color(Palette.mist))
+                // Cut out instead of painted, so that the gap works on every background and in one colour.
+                layer.blendMode = .destinationOut
+                layer.fill(circle(at: dot, radius: 5), with: .color(.black))
+                layer.blendMode = .normal
+                layer.fill(circle(at: dot, radius: 3), with: .color(Palette.partner))
             }
-            context.fill(line, with: .color(Palette.mist))
-            let dot = CGRect(x: x - dotRadius, y: y - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
-            context.fill(Path(ellipseIn: dot), with: .color(Palette.partner))
         }
-        .frame(height: 6)
+        .frame(height: 10)
         .accessibilityHidden(true)
+    }
+
+    private func circle(at center: CGPoint, radius: CGFloat) -> Path {
+        Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
     }
 }
 
@@ -74,6 +73,7 @@ public struct WeekRangeRowModel: Sendable, Equatable, Identifiable {
 }
 
 /// Table row: name, week, value, time. The columns of all rows line up, and each row can be the label of a button.
+/// Together with a `Hairline` above it, it has the row height of the design.
 public struct WeekRangeRow: View {
     @Environment(\.screenMetrics) private var metrics
     /// Grows with the text size, because the columns have to make room for the text.
@@ -96,7 +96,7 @@ public struct WeekRangeRow: View {
             // Large text: the line goes first, the number and its time always stay.
             row(showsRange: false)
         }
-        .frame(minHeight: metrics.value(25, 27))
+        .frame(minHeight: metrics.value(24, 26))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: model.accessibilityLabel(now: now, calendar: calendar)))
     }
@@ -118,11 +118,11 @@ public struct WeekRangeRow: View {
             .padding(.trailing, metrics.value(8, 9.5))
             Text(verbatim: model.value)
                 .typeStyle(.tableValue)
-                .frame(minWidth: metrics.value(45.5, 47) * textScale, alignment: .trailing)
+                .frame(minWidth: metrics.value(46.5, 48) * textScale, alignment: .trailing)
             Text(verbatim: TimeWording.text(for: model.time, now: now, length: .compact, calendar: calendar))
                 .typeStyle(.footnote)
                 .foregroundStyle(Palette.mist)
-                .frame(minWidth: metrics.value(37, 39.5) * textScale, alignment: .trailing)
+                .frame(minWidth: metrics.value(36.5, 38.5) * textScale, alignment: .trailing)
         }
         .lineLimit(1)
     }

@@ -16,7 +16,7 @@ struct TimeWordingTests {
         (60, "1 分鐘前"), (180, "3 分鐘前"), (3599, "59 分鐘前"),
         (3600, "1 小時前"), (7200, "2 小時前"), (86_399, "23 小時前"),
         (86_400, "12/25"), (2 * 86_400, "12/24"), (400 * 86_400, "2025/11/21"),
-    ])
+    ] as [(TimeInterval, String)])
     func elapsedTime(seconds: TimeInterval, expected: String) {
         #expect(full(.moment(now.addingTimeInterval(-seconds))) == expected)
     }

@@ -91,26 +91,21 @@ public struct RingDialModel: Sendable, Equatable {
 }
 
 /// A dial for anything that goes round once: six seconds of touches, half a minute of voice, a night. `RingDialModel` has
-/// a factory for each of these. It fills the largest square it gets; use `DialGeometry.side(forRadius:)` for an exact
-/// radius and `overlay` for the texts in the middle.
+/// a factory for each of these. Use `overlay` for the texts in the middle.
 ///
 /// The dial is hidden from VoiceOver. The screen that shows it has to describe it.
 public struct RingDial: View {
     public var model: RingDialModel
+    /// Distance from the centre to the outer end of the ticks. `nil` fills the space that is offered.
+    public var radius: CGFloat?
 
-    public init(_ model: RingDialModel) {
+    public init(_ model: RingDialModel, radius: CGFloat? = nil) {
         self.model = model
+        self.radius = radius
     }
 
     public var body: some View {
-        Canvas { context, size in
-            let geometry = DialGeometry(fitting: size)
-            context.drawLayer { layer in
-                draw(with: DialPainter(context: layer, geometry: geometry))
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .accessibilityHidden(true)
+        DialCanvas(radius: radius) { draw(with: $0) }
     }
 
     private func draw(with painter: DialPainter) {

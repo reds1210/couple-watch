@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// Gaps around hands are cut out of the drawing instead of being painted in the background colour. That way a dial works on
 /// any background, and it stays readable when the system tints a widget to a single colour. The context has to be a layer
-/// (`GraphicsContext.drawLayer`), otherwise the background would be cut as well.
+/// (`GraphicsContext.drawLayer`), otherwise everything that was drawn before would be cut as well.
 struct DialPainter {
     let context: GraphicsContext
     let geometry: DialGeometry
@@ -19,13 +19,15 @@ struct DialPainter {
     }
 
     func numerals(_ texts: [String]) {
-        let font = Font.b612(.bold, fixedSize: 10.5 * geometry.unit)
+        let fontSize = 10.5 * geometry.unit
+        let font = Font.b612(.bold, fixedSize: fontSize)
         for (index, text) in texts.enumerated() {
-            let angle = DialGeometry.angle(ofTurn: Double(index) / Double(texts.count))
-            context.draw(
-                Text(verbatim: text).font(font).foregroundStyle(Palette.cream),
-                at: geometry.point(at: angle, inset: 4.5)
-            )
+            let center = geometry.point(at: DialGeometry.angle(ofTurn: Double(index) / Double(texts.count)), inset: 4.5)
+            let numeral = context.resolve(Text(verbatim: text).font(font).foregroundStyle(Palette.cream))
+            let box = numeral.measure(in: CGSize(width: 1000, height: 1000))
+            // Centre the digits, which are 0.75 em high, and not the box of the text, which has more space above them.
+            let top = center.y + fontSize * 0.375 - numeral.firstBaseline(in: box)
+            context.draw(numeral, at: CGPoint(x: center.x, y: top), anchor: .top)
         }
     }
 

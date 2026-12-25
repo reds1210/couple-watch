@@ -49,9 +49,7 @@ extension Snapshot {
         watch(
             name, metrics, reference: reference,
             content: CoupleScreen { _ in
-                RingDial(model)
-                    .frame(width: DialGeometry.side(forRadius: radius))
-                    .position(center)
+                RingDial(model, radius: radius).position(center)
             }
         )
     }
