@@ -60,7 +60,7 @@ public struct Backoff: Sendable, Hashable {
     }
 
     /// Counts one more failure and returns the pause before the next attempt.
-    public mutating func next(using random: some RandomSource) -> Duration {
+    public mutating func next(using random: any RandomSource) -> Duration {
         // Doubling 30 times is beyond any sensible maximum and still far from overflowing.
         let limit = min(maximum, first * Double(1 << min(failures, 30)))
         failures += 1
