@@ -1,0 +1,891 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-25T16:49:34Z"
+  },
+  "title": "手錶畫面風格",
+  "launch": {
+    "view": "canvas",
+    "page": "play"
+  },
+  "pages": [
+    {
+      "id": "play",
+      "name": "操作看看"
+    },
+    {
+      "id": "setup",
+      "name": "第一次設定"
+    },
+    {
+      "id": "dial",
+      "name": "全部畫面"
+    },
+    {
+      "id": "options",
+      "name": "一開始的三種風格"
+    }
+  ],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "A 對方 42mm（可以點）",
+      "is_interactive": true,
+      "page": "options"
+    },
+    "A2-heartbeat.dc.html": {
+      "x": 640,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "A 心跳 42mm",
+      "page": "options"
+    },
+    "A3-numbers.dc.html": {
+      "x": 1280,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "A 今日數字 46mm（圓越大，資料越新）",
+      "page": "options"
+    },
+    "A4-place.dc.html": {
+      "x": 1920,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "A 位置 46mm",
+      "page": "options"
+    },
+    "A5-phone.dc.html": {
+      "x": 2560,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "A 手機 13 mini",
+      "radius": 44,
+      "page": "options"
+    },
+    "B1-partner.dc.html": {
+      "x": 0,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "B 對方 42mm（可以點）",
+      "is_interactive": true,
+      "page": "options"
+    },
+    "B2-heartbeat.dc.html": {
+      "x": 640,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "B 心跳 42mm",
+      "page": "options"
+    },
+    "B3-numbers.dc.html": {
+      "x": 1280,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "B 今日數字 46mm",
+      "page": "options"
+    },
+    "B4-place.dc.html": {
+      "x": 1920,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "B 位置 46mm（天空是對方那邊的）",
+      "page": "options"
+    },
+    "B5-phone.dc.html": {
+      "x": 2560,
+      "y": 1232,
+      "w": 375,
+      "h": 812,
+      "title": "B 手機 13 mini",
+      "radius": 44,
+      "page": "options"
+    },
+    "C1-partner.dc.html": {
+      "x": 0,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "C 對方 42mm（可以點）",
+      "is_interactive": true,
+      "page": "options"
+    },
+    "C2-heartbeat.dc.html": {
+      "x": 640,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "C 心跳 42mm",
+      "page": "options"
+    },
+    "C3-numbers.dc.html": {
+      "x": 1280,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "C 今日數字 46mm（紅點是今天，橫線是近七天）",
+      "page": "options"
+    },
+    "C4-place.dc.html": {
+      "x": 1920,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "C 位置 46mm",
+      "page": "options"
+    },
+    "C5-phone.dc.html": {
+      "x": 2560,
+      "y": 2464,
+      "w": 375,
+      "h": 812,
+      "title": "C 手機 13 mini",
+      "radius": 44,
+      "page": "options"
+    },
+    "X1-two-watches.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 880,
+      "title": "兩支手錶（按播放，碰左邊，看右邊）",
+      "page": "play",
+      "is_interactive": true
+    },
+    "F1-welcome.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "1 歡迎（按播放走一遍）",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F2-name.dc.html": {
+      "x": 455,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "2 名字與日期",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F3-pair.dc.html": {
+      "x": 910,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "3 配對",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F4-check.dc.html": {
+      "x": 1365,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "4 核對數字",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F5-notify.dc.html": {
+      "x": 1820,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "5 通知",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F6-share.dc.html": {
+      "x": 2275,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "6 要分享什麼（預設全關）",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F7-face.dc.html": {
+      "x": 2730,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "7 放上錶面",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F8-first.dc.html": {
+      "x": 3185,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "8 第一次碰對方",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F0a-scan.dc.html": {
+      "x": 0,
+      "y": 1232,
+      "w": 375,
+      "h": 812,
+      "title": "1 掃描或貼上邀請",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F0-invited.dc.html": {
+      "x": 455,
+      "y": 1232,
+      "w": 375,
+      "h": 812,
+      "title": "2 收到邀請",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "F0b-name.dc.html": {
+      "x": 910,
+      "y": 1232,
+      "w": 375,
+      "h": 812,
+      "title": "3 名字",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "P11-unpair-mini.dc.html": {
+      "x": 0,
+      "y": 2464,
+      "w": 375,
+      "h": 812,
+      "title": "確認解除",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "P12-ended-mini.dc.html": {
+      "x": 455,
+      "y": 2464,
+      "w": 375,
+      "h": 812,
+      "title": "另一個人看到的",
+      "page": "setup",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "W11-partner-42.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "對方 42mm（可以點）",
+      "page": "dial",
+      "is_interactive": true
+    },
+    "W12-partner-46.dc.html": {
+      "x": 640,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "對方 46mm（可以點）",
+      "page": "dial",
+      "is_interactive": true
+    },
+    "W14-rhythm-46.dc.html": {
+      "x": 1280,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "連點就是節奏",
+      "page": "dial"
+    },
+    "W24-hands-46.dc.html": {
+      "x": 1920,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "按住：牽手",
+      "page": "dial"
+    },
+    "W13-received-42.dc.html": {
+      "x": 2560,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "收到：不用開 App 就能回碰",
+      "page": "dial"
+    },
+    "W17-quiet-42.dc.html": {
+      "x": 3200,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "對方在安靜時段",
+      "page": "dial"
+    },
+    "W18-morning-46.dc.html": {
+      "x": 3840,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "早上一起收到",
+      "page": "dial"
+    },
+    "W15-face-46.dc.html": {
+      "x": 4480,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "錶面小工具",
+      "page": "dial"
+    },
+    "W16-stack-46.dc.html": {
+      "x": 5120,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "智慧堆疊：一按就送出",
+      "page": "dial"
+    },
+    "W19-empty-42.dc.html": {
+      "x": 5760,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "第一天：對方還沒分享資料",
+      "page": "dial"
+    },
+    "W01-start-42.dc.html": {
+      "x": 6400,
+      "y": 0,
+      "w": 560,
+      "h": 812,
+      "title": "還沒配對",
+      "page": "dial"
+    },
+    "W41-send-42.dc.html": {
+      "x": 0,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "傳送",
+      "page": "dial"
+    },
+    "W42-mood-46.dc.html": {
+      "x": 640,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "心情：轉錶冠選",
+      "page": "dial"
+    },
+    "W43-voice-42.dc.html": {
+      "x": 1280,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "語音",
+      "page": "dial"
+    },
+    "W44-doodle-46.dc.html": {
+      "x": 1920,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "塗鴉",
+      "page": "dial"
+    },
+    "W45-clip-42.dc.html": {
+      "x": 2560,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "十五秒心跳",
+      "page": "dial"
+    },
+    "W46-got-voice-42.dc.html": {
+      "x": 3200,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "收到語音",
+      "page": "dial"
+    },
+    "W47-got-doodle-46.dc.html": {
+      "x": 3840,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "收到塗鴉（筆跡重播）",
+      "page": "dial"
+    },
+    "W48-got-mood-42.dc.html": {
+      "x": 4480,
+      "y": 1232,
+      "w": 560,
+      "h": 812,
+      "title": "收到心情",
+      "page": "dial"
+    },
+    "W51-together-42.dc.html": {
+      "x": 0,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "一起",
+      "page": "dial"
+    },
+    "W26-wait-46.dc.html": {
+      "x": 640,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "邀請後等對方",
+      "page": "dial"
+    },
+    "W25-invite-42.dc.html": {
+      "x": 1280,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "收到邀請",
+      "page": "dial"
+    },
+    "W27-later-42.dc.html": {
+      "x": 1920,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "對方現在不方便",
+      "page": "dial"
+    },
+    "W21-heart-42.dc.html": {
+      "x": 2560,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "感受心跳",
+      "page": "dial"
+    },
+    "W22-both-46.dc.html": {
+      "x": 3200,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "兩個人的心跳",
+      "page": "dial"
+    },
+    "W23-lost-42.dc.html": {
+      "x": 3840,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "斷線時不假裝還有心跳",
+      "page": "dial"
+    },
+    "W53-breathe-42.dc.html": {
+      "x": 4480,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "同步呼吸（會動）",
+      "page": "dial"
+    },
+    "W52-workout-46.dc.html": {
+      "x": 5120,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "一起運動",
+      "page": "dial"
+    },
+    "W55-start-46.dc.html": {
+      "x": 5760,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "約會開始",
+      "page": "dial"
+    },
+    "W54-date-46.dc.html": {
+      "x": 6400,
+      "y": 2464,
+      "w": 560,
+      "h": 812,
+      "title": "約會中",
+      "page": "dial"
+    },
+    "W31-numbers-46.dc.html": {
+      "x": 0,
+      "y": 3696,
+      "w": 560,
+      "h": 812,
+      "title": "今日數字（橫線是近七天，紅點是今天）",
+      "page": "dial"
+    },
+    "W38-more-46.dc.html": {
+      "x": 640,
+      "y": 3696,
+      "w": 560,
+      "h": 812,
+      "title": "往下滑：其他感應器",
+      "page": "dial"
+    },
+    "W32-sleep-42.dc.html": {
+      "x": 1280,
+      "y": 3696,
+      "w": 560,
+      "h": 812,
+      "title": "睡眠階段",
+      "page": "dial"
+    },
+    "W37-trend-42.dc.html": {
+      "x": 1920,
+      "y": 3696,
+      "w": 560,
+      "h": 812,
+      "title": "點數字看七天",
+      "page": "dial"
+    },
+    "W33-compass-46.dc.html": {
+      "x": 2560,
+      "y": 3696,
+      "w": 560,
+      "h": 812,
+      "title": "方向與距離",
+      "page": "dial"
+    },
+    "W34-cycle-46.dc.html": {
+      "x": 3200,
+      "y": 3696,
+      "w": 560,
+      "h": 812,
+      "title": "經期（虛線是推算）",
+      "page": "dial"
+    },
+    "W35-alert-42.dc.html": {
+      "x": 3840,
+      "y": 3696,
+      "w": 560,
+      "h": 812,
+      "title": "異常提醒",
+      "page": "dial"
+    },
+    "W36-dimmed-42.dc.html": {
+      "x": 4480,
+      "y": 3696,
+      "w": 560,
+      "h": 812,
+      "title": "手腕放下時遮住數字",
+      "page": "dial"
+    },
+    "P1-today-max.dc.html": {
+      "x": 0,
+      "y": 4928,
+      "w": 440,
+      "h": 956,
+      "title": "今天 18 Pro Max",
+      "page": "dial",
+      "radius": 62,
+      "is_interactive": true
+    },
+    "P3-send-max.dc.html": {
+      "x": 520,
+      "y": 4928,
+      "w": 440,
+      "h": 956,
+      "title": "傳送 18 Pro Max",
+      "page": "dial",
+      "radius": 62,
+      "is_interactive": true
+    },
+    "P4-memory-max.dc.html": {
+      "x": 1040,
+      "y": 4928,
+      "w": 440,
+      "h": 956,
+      "title": "回憶 18 Pro Max",
+      "page": "dial",
+      "radius": 62,
+      "is_interactive": true
+    },
+    "P2-today-mini.dc.html": {
+      "x": 1560,
+      "y": 4928,
+      "w": 375,
+      "h": 812,
+      "title": "今天 13 mini（可以點）",
+      "page": "dial",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "P13-empty-mini.dc.html": {
+      "x": 2015,
+      "y": 4928,
+      "w": 375,
+      "h": 812,
+      "title": "第一天，還沒有資料",
+      "page": "dial",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "P9-map-mini.dc.html": {
+      "x": 2470,
+      "y": 4928,
+      "w": 375,
+      "h": 812,
+      "title": "位置 13 mini",
+      "page": "dial",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "P10-trend-mini.dc.html": {
+      "x": 2925,
+      "y": 4928,
+      "w": 375,
+      "h": 812,
+      "title": "七天趨勢 13 mini",
+      "page": "dial",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "P7-send-mini.dc.html": {
+      "x": 3380,
+      "y": 4928,
+      "w": 375,
+      "h": 812,
+      "title": "傳送 13 mini",
+      "page": "dial",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "P8-memory-mini.dc.html": {
+      "x": 3835,
+      "y": 4928,
+      "w": 375,
+      "h": 812,
+      "title": "回憶 13 mini",
+      "page": "dial",
+      "radius": 44,
+      "is_interactive": true
+    },
+    "P5-settings-mini.dc.html": {
+      "x": 4290,
+      "y": 4928,
+      "w": 375,
+      "h": 812,
+      "title": "設定 13 mini",
+      "page": "dial",
+      "radius": 44,
+      "is_interactive": true
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "A2-heartbeat.dc.html",
+    "A3-numbers.dc.html",
+    "A4-place.dc.html",
+    "A5-phone.dc.html",
+    "B1-partner.dc.html",
+    "B2-heartbeat.dc.html",
+    "B3-numbers.dc.html",
+    "B4-place.dc.html",
+    "B5-phone.dc.html",
+    "C1-partner.dc.html",
+    "C2-heartbeat.dc.html",
+    "C3-numbers.dc.html",
+    "C4-place.dc.html",
+    "C5-phone.dc.html",
+    "W11-partner-42.dc.html",
+    "W12-partner-46.dc.html",
+    "W13-received-42.dc.html",
+    "W14-rhythm-46.dc.html",
+    "W15-face-46.dc.html",
+    "W16-stack-46.dc.html",
+    "W21-heart-42.dc.html",
+    "W22-both-46.dc.html",
+    "W23-lost-42.dc.html",
+    "W24-hands-46.dc.html",
+    "W31-numbers-46.dc.html",
+    "W32-sleep-42.dc.html",
+    "W33-compass-46.dc.html",
+    "W34-cycle-46.dc.html",
+    "W35-alert-42.dc.html",
+    "W36-dimmed-42.dc.html",
+    "W41-send-42.dc.html",
+    "W42-mood-46.dc.html",
+    "W43-voice-42.dc.html",
+    "W44-doodle-46.dc.html",
+    "W51-together-42.dc.html",
+    "W52-workout-46.dc.html",
+    "W53-breathe-42.dc.html",
+    "W54-date-46.dc.html",
+    "P1-today-max.dc.html",
+    "P3-send-max.dc.html",
+    "P4-memory-max.dc.html",
+    "P2-today-mini.dc.html",
+    "P5-settings-mini.dc.html",
+    "X1-two-watches.dc.html",
+    "F1-welcome.dc.html",
+    "F2-name.dc.html",
+    "F3-pair.dc.html",
+    "F4-check.dc.html",
+    "F5-notify.dc.html",
+    "F6-share.dc.html",
+    "F7-face.dc.html",
+    "F8-first.dc.html",
+    "F0-invited.dc.html",
+    "W17-quiet-42.dc.html",
+    "W18-morning-46.dc.html",
+    "W45-clip-42.dc.html",
+    "W26-wait-46.dc.html",
+    "W25-invite-42.dc.html",
+    "W27-later-42.dc.html",
+    "W55-start-46.dc.html",
+    "W37-trend-42.dc.html",
+    "P9-map-mini.dc.html",
+    "P10-trend-mini.dc.html",
+    "P7-send-mini.dc.html",
+    "P8-memory-mini.dc.html",
+    "F0a-scan.dc.html",
+    "F0b-name.dc.html",
+    "P11-unpair-mini.dc.html",
+    "P12-ended-mini.dc.html",
+    "W19-empty-42.dc.html",
+    "W01-start-42.dc.html",
+    "W46-got-voice-42.dc.html",
+    "W47-got-doodle-46.dc.html",
+    "W48-got-mood-42.dc.html",
+    "W38-more-46.dc.html",
+    "P13-empty-mini.dc.html"
+  ],
+  "notes": {
+    "title-a": {
+      "x": 0,
+      "y": -270,
+      "text": "A 兩個圓：越靠近，疊得越多",
+      "kind": "title1",
+      "maxW": 2935,
+      "page": "options"
+    },
+    "title-b": {
+      "x": 0,
+      "y": 962,
+      "text": "B 剪紙：像親手做的卡片",
+      "kind": "title1",
+      "maxW": 2935,
+      "page": "options"
+    },
+    "title-c": {
+      "x": 0,
+      "y": 2194,
+      "text": "C 錶盤：對方的一天繞成一圈",
+      "kind": "title1",
+      "maxW": 2935,
+      "page": "options"
+    },
+    "sample": {
+      "x": 3015,
+      "y": 0,
+      "w": 380,
+      "size": "m",
+      "fill": "gray",
+      "text": "名字、數字和地點都是示範資料。\n\n每一列最左邊那張可以點：按播放，再點一下手錶畫面，看送出「想你」時的樣子。\n\n心跳那張會跟著 72 BPM 跳動。",
+      "page": "options"
+    },
+    "setup-0": {
+      "x": 0,
+      "y": -270,
+      "text": "邀請的人",
+      "kind": "title1",
+      "maxW": 2400,
+      "page": "setup"
+    },
+    "setup-1": {
+      "x": 0,
+      "y": 962,
+      "text": "被邀請的人（之後和第 4 步起相同）",
+      "kind": "title1",
+      "maxW": 1285,
+      "page": "setup"
+    },
+    "setup-2": {
+      "x": 0,
+      "y": 2194,
+      "text": "結束配對",
+      "kind": "title1",
+      "maxW": 830,
+      "page": "setup"
+    },
+    "dial-0": {
+      "x": 0,
+      "y": -270,
+      "text": "對方：碰一下、連點、按住",
+      "kind": "title1",
+      "maxW": 2400,
+      "page": "dial"
+    },
+    "dial-1": {
+      "x": 0,
+      "y": 962,
+      "text": "傳送：留給對方，等有空再看",
+      "kind": "title1",
+      "maxW": 2400,
+      "page": "dial"
+    },
+    "dial-2": {
+      "x": 0,
+      "y": 2194,
+      "text": "一起：兩個人同時做",
+      "kind": "title1",
+      "maxW": 2400,
+      "page": "dial"
+    },
+    "dial-3": {
+      "x": 0,
+      "y": 3426,
+      "text": "今日與位置：對方好不好",
+      "kind": "title1",
+      "maxW": 2400,
+      "page": "dial"
+    },
+    "dial-4": {
+      "x": 0,
+      "y": 4658,
+      "text": "手機",
+      "kind": "title1",
+      "maxW": 2400,
+      "page": "dial"
+    },
+    "dial-rule": {
+      "x": 7040,
+      "y": 0,
+      "w": 420,
+      "size": "m",
+      "fill": "gray",
+      "page": "dial",
+      "text": "怎麼看錶盤\n\n紅針是對方，米白針是我。\n錶盤一圈是對方的 24 小時：藍色是睡眠，短線是活動。\n紅點是對方傳來的，空心點是我傳過去的。\n外圈的小三角是我這邊的時間。\n\n名字、數字和地點都是示範資料。"
+    }
+  },
+  "designSystems": []
+}
