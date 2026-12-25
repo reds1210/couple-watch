@@ -21,10 +21,13 @@ export class LiveChannels {
   /** Ordered by last use, oldest first. */
   private readonly channels = new Map<string, Channel>();
 
-  /** Returns false when the device already sent this `n`, so a repeated request is not delivered twice. */
+  /**
+   * Returns false for a request that was sent again, so that it is not delivered twice. The box has to be the same as
+   * well: an app that restarts in the middle of a session begins again at n = 1, and that is new content.
+   */
   post(session: string, deviceId: string, item: Omit<LiveItem, "c">): boolean {
     const channel = this.use(session);
-    if (channel.items.some((known) => known.deviceId === deviceId && known.n === item.n)) return false;
+    if (channel.items.some((known) => known.deviceId === deviceId && known.n === item.n && known.box === item.box)) return false;
     channel.items.push({ c: ++channel.last, deviceId, ...item });
     const own = channel.items.filter((known) => known.sender === item.sender);
     if (own.length > LIMITS.liveItems) channel.items.splice(channel.items.indexOf(own[0]!), 1);

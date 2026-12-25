@@ -148,6 +148,31 @@ describe("last seen", () => {
   });
 });
 
+describe("the limits", () => {
+  // Other tests use LIMITS to know how far to go, so a wrong number there would go unnoticed.
+  it("are the numbers of docs/protocol.md", () => {
+    const second = 1000;
+    const minute = 60 * second;
+    expect(LIMITS).toMatchObject({
+      inviteMs: 15 * minute,
+      longPollMs: 25 * second,
+      boxBytes: 64 * 1024,
+      blobBytes: 512 * 1024,
+      blobTotalBytes: 200 * 1024 * 1024,
+      events: 5000,
+      retentionMs: 180 * 24 * 60 * minute,
+      liveItems: 60,
+      liveIdleMs: 2 * minute,
+      writesPerMinute: 60,
+      livePerSecond: 5,
+      locationGapMs: 45 * second,
+      widgetsGapMs: 15 * minute,
+      watchConfirmMs: 2.5 * second,
+      phoneReceiptMs: 5 * second,
+    });
+  });
+});
+
 describe("rate limits", () => {
   it("allow 60 writes a minute and device", async () => {
     const { a, b } = await pair();

@@ -60,10 +60,20 @@ describe("the live channel", () => {
 
   it("delivers an item once even if it is sent twice", async () => {
     const { a, aWatch, b } = await pair();
-    await post(a, "s", 1);
-    expect((await post(a, "s", 1)).status).toBe(204);
-    await post(aWatch, "s", 1); // every device counts on its own
+    const box = randomText(40);
+    await post(a, "s", 1, box);
+    expect((await post(a, "s", 1, box)).status).toBe(204);
+    await post(aWatch, "s", 1, box); // every device counts on its own
     expect((await read(b, "s")).items.map((item) => item.c)).toEqual([1, 2]);
+  });
+
+  it("does not lose items when an app restarts and counts from 1 again", async () => {
+    const { a, b } = await pair();
+    await post(a, "s", 1);
+    await post(a, "s", 2);
+    const afterRestart = randomText(40);
+    await post(a, "s", 1, afterRestart);
+    expect((await read(b, "s", "?after=2")).items).toMatchObject([{ c: 3, n: 1, box: afterRestart }]);
   });
 
   it("starts over with a cursor from a channel that is gone", async () => {
