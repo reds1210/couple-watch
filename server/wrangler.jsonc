@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "couple-server",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-15",
+
+  // One object per couple, and one for the whole deployment that signs APNs provider tokens.
+  "durable_objects": {
+    "bindings": [
+      { "name": "COUPLE", "class_name": "Couple" },
+      { "name": "APNS_TOKEN", "class_name": "ApnsTokenCache" }
+    ]
+  },
+  // SQLite-backed classes are the only ones the free plan offers.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Couple", "ApnsTokenCache"] }
+  ],
+
+  "vars": {
+    // poll-then-phone-then-watch, phone-only, watch-only or both; see src/push-router.ts.
+    "TOUCH_ROUTE": "poll-then-phone-then-watch"
+  },
+
+  // Secrets are never written here. Set them with `wrangler secret put <NAME>`:
+  //   SIGNUP_CODE    needed to create a couple; attempts are not limited, so make it long and random
+  //   ADMIN_CODE     for POST /admin/apns-check; likewise long and random
+  //   APNS_KEY_P8    contents of the .p8 file
+  //   APNS_KEY_ID, APNS_TEAM_ID, APNS_BUNDLE_ID
+  // For local development put them in .dev.vars, which git ignores.
+
+  "observability": {
+    "enabled": true,
+    // Invocation logs contain URLs and request headers, among them IP addresses.
+    "logs": { "invocation_logs": false }
+  }
+}
