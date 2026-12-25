@@ -6,6 +6,7 @@
 #   DEVELOPMENT_TEAM   Apple team id, default empty
 #   BUILD_NUMBER       CFBundleVersion, default 1
 #   APPSTORE_SIGNING   true adds project-signing.yml
+#   LOCATION_PUSH      false leaves out the location push extension
 set -euo pipefail
 
 XCODEGEN_VERSION=2.49.1
@@ -16,6 +17,7 @@ export APP_BUNDLE_ID="${APP_BUNDLE_ID:-dev.example.couple}"
 export DEVELOPMENT_TEAM="${DEVELOPMENT_TEAM:-}"
 export BUILD_NUMBER="${BUILD_NUMBER:-1}"
 export APPSTORE_SIGNING="${APPSTORE_SIGNING:-false}"
+export LOCATION_PUSH="${LOCATION_PUSH:-true}"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tools="$root/build/tools/xcodegen-$XCODEGEN_VERSION"

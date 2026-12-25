@@ -1,0 +1,19 @@
+# Manual App Store signing, included by project.yml when APPSTORE_SIGNING=true (testflight.yml only).
+#
+# Every target needs its own profile, and a profile given on the xcodebuild command line would apply to all of them.
+# So the name is derived from the bundle identifier of each target. scripts/signing/appstoreconnect.mjs creates the
+# profiles under exactly these names.
+settings:
+  configs:
+    Release:
+      CODE_SIGN_STYLE: Manual
+      CODE_SIGN_IDENTITY: Apple Distribution
+      PROVISIONING_PROFILE_SPECIFIER: Couple CI $(PRODUCT_BUNDLE_IDENTIFIER)
+
+targets:
+  # XcodeGen sets a development identity on the iPhone app itself, which would win over the setting above.
+  Couple:
+    settings:
+      configs:
+        Release:
+          CODE_SIGN_IDENTITY: Apple Distribution

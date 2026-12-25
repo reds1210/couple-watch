@@ -5,12 +5,15 @@
 #   DEVELOPMENT_TEAM   team id, never committed
 #   BUILD_NUMBER       CFBundleVersion
 #   APPSTORE_SIGNING   "true" adds project-signing.yml (manual App Store signing)
+#   LOCATION_PUSH      "false" leaves out project-location-push.yml, until Apple grants that entitlement
 # scripts/generate-project.sh supplies the defaults.
 name: Couple
 
 include:
   - path: project-signing.yml
     enable: ${APPSTORE_SIGNING}
+  - path: project-location-push.yml
+    enable: ${LOCATION_PUSH}
 
 options:
   minimumXcodeGenVersion: 2.49.1
@@ -89,8 +92,8 @@ targets:
       - package: CoupleKit
       - target: CoupleWidgets
       - target: CoupleNotify
-      - target: CoupleLocation
       - target: CoupleWatch
+      # CoupleLocation: see project-location-push.yml
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
@@ -112,7 +115,6 @@ targets:
       properties:
         <<: [*sharing, *health]
         aps-environment: $(APS_ENVIRONMENT)
-        com.apple.developer.location.push: true
 
   CoupleWidgets:
     type: app-extension

@@ -2,6 +2,8 @@
 # Checks that a built iPhone app contains the watch app and every extension in the right place.
 #
 # usage: check-bundle.sh <Couple.app> [base bundle identifier]
+#
+# Environment: LOCATION_PUSH=false when the location push extension was left out.
 set -euo pipefail
 
 app="${1:?path to Couple.app}"
@@ -50,12 +52,16 @@ watch="$app/Watch/CoupleWatch.app"
 check_bundle "$app" "$base" iphoneos -
 check_bundle "$app/PlugIns/CoupleWidgets.appex" "$base.widgets" iphoneos com.apple.widgetkit-extension
 check_bundle "$app/PlugIns/CoupleNotify.appex" "$base.notify" iphoneos com.apple.usernotifications.service
-check_bundle "$app/PlugIns/CoupleLocation.appex" "$base.location" iphoneos com.apple.location.push.service
 check_bundle "$watch" "$base.watchkitapp" watchos -
 check_bundle "$watch/PlugIns/CoupleWatchWidgets.appex" "$base.watchkitapp.widgets" watchos com.apple.widgetkit-extension
 check_bundle "$watch/PlugIns/CoupleWatchNotify.appex" "$base.watchkitapp.notify" watchos com.apple.usernotifications.service
 
-check_contents "$app/PlugIns" CoupleLocation.appex CoupleNotify.appex CoupleWidgets.appex
+if [ "${LOCATION_PUSH:-true}" = false ]; then
+  check_contents "$app/PlugIns" CoupleNotify.appex CoupleWidgets.appex
+else
+  check_bundle "$app/PlugIns/CoupleLocation.appex" "$base.location" iphoneos com.apple.location.push.service
+  check_contents "$app/PlugIns" CoupleLocation.appex CoupleNotify.appex CoupleWidgets.appex
+fi
 check_contents "$app/Watch" CoupleWatch.app
 check_contents "$watch/PlugIns" CoupleWatchNotify.appex CoupleWatchWidgets.appex
 
