@@ -13,6 +13,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "CoupleUI", resources: [.process("Resources")]),
+        // Renders views to PNG and puts them next to the pictures in docs/design. macOS only, never shipped.
+        .executableTarget(name: "CoupleUISnapshots", dependencies: ["CoupleUI"]),
         .testTarget(name: "CoupleUITests", dependencies: ["CoupleUI"]),
     ]
 )
