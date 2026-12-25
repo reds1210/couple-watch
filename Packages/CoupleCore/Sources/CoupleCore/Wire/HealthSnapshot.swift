@@ -155,7 +155,7 @@ public struct SleepSummary: Codable, Sendable, Hashable {
         let stages = [core, deep, rem].compactMap(\.self)
         if !stages.isEmpty { return stages.reduce(0, +) }
         if let parts { return parts.filter { $0.stage != .awake }.reduce(0) { $0 + $1.minutes } }
-        return max(0, Int(max(0, end - start) / 60_000) - (awake ?? 0))
+        return max(0, Int(clamping: max(0, end - start) / 60_000) - (awake ?? 0))
     }
 
     /// When a part of `parts` begins and ends.

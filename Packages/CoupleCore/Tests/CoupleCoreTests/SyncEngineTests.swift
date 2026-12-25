@@ -269,6 +269,44 @@ import Testing
         #expect(await world.server.events.map(\.id) == [id])
     }
 
+    @Test func whatAnExtensionCouldNotSendIsSentByTheApp() async throws {
+        let world = World()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("couple-core-\(WireID.uuid())")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let app = world.engine(.a, store: FileSyncStore(folder: folder))
+        var atApp = await Listener(app)
+        await app.start()
+        try await atApp.wait(for: .status(.online(.long)))
+        await app.stop()
+
+        // A button in a widget runs in another process, and there is no network at this moment.
+        func press(_ text: String) async throws -> String {
+            await world.server.fail("POST /v1/events", .lostRequest)
+            let widget = world.engine(.a, store: FileSyncStore(folder: folder))
+            let id = try await widget.send(.note(text))
+            #expect(await widget.flush() == 1)
+            return id
+        }
+        // The app process was only asleep and has read the store long ago.
+        let first = try await press("one")
+        await app.start()
+        #expect(try await atApp.sentId() == first)
+        await app.stop()
+
+        // The same during a background refresh, and in the middle of the action when the app is open.
+        let second = try await press("two")
+        #expect(try await app.catchUp().unsentCount == 0)
+        let third = try await press("three")
+        #expect(await app.flush() == 0)
+        await app.start()
+        let fourth = try await press("four")
+        await app.wake()
+        await world.server.waitUntil { $0.events.count == 4 }
+        #expect(await world.server.events.map(\.id) == [first, second, third, fourth])
+        while await !FileSyncStore(folder: folder).loadOutbox().isEmpty { await Task.yield() }
+        await app.stop()
+    }
+
     @Test func aRejectedEventDoesNotBlockTheNextOne() async throws {
         let world = World()
         await world.server.fail("POST /v1/events", .status(413, code: "too_large"))

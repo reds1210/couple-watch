@@ -11,6 +11,7 @@ public protocol HTTPTransport: Sendable {
     func send(_ request: HTTPRequest) async throws -> HTTPResponse
 }
 
+/// One HTTPS request, ready to be sent.
 public struct HTTPRequest: Sendable, Hashable {
     public enum Method: String, Sendable, Hashable {
         case get = "GET"
@@ -38,6 +39,7 @@ public struct HTTPRequest: Sendable, Hashable {
     }
 }
 
+/// The answer to an `HTTPRequest`, whatever its status.
 public struct HTTPResponse: Sendable, Hashable {
     public var status: Int
     public var headers: [String: String]

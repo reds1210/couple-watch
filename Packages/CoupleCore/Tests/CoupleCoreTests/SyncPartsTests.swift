@@ -314,7 +314,7 @@ import Testing
         var outbox = Outbox()
         let order = outbox.nextOrder(at: 5_000)
         outbox.insert(try item("new", order))
-        outbox.restore([try item("second", 200), try item("first", 100)])
+        outbox.merge([try item("second", 200), try item("first", 100)])
         #expect(outbox.items.map(\.id) == ["first", "second", "new"])
     }
 
@@ -325,7 +325,7 @@ import Testing
         #expect(outbox.nextOrder(at: 100) == 5_002)
         // Also after a restart.
         var restarted = Outbox()
-        restarted.restore([try item("old", 9_000)])
+        restarted.merge([try item("old", 9_000)])
         #expect(restarted.nextOrder(at: 100) == 9_001)
     }
 
@@ -344,6 +344,26 @@ import Testing
         isRemoved = outbox.remove(new)
         #expect(isRemoved)
         #expect(!outbox.contains(new))
+    }
+
+    @Test func whatTheStoreStillContainsIsNotTakenTwice() throws {
+        var outbox = Outbox()
+        let sent = try item("sent", 1)
+        let replaced = try item("x", 2)
+        let current = try item("x", 4)
+        for item in [sent, replaced, current] { outbox.insert(item) }
+        outbox.remove(sent)
+        // The files of the first two are not deleted yet. Two other items come from an extension.
+        let foreign = try item("foreign", 3)
+        outbox.merge([sent, replaced, current, foreign])
+        #expect(outbox.items == [foreign, current])
+        let newer = try item("x", 5)
+        outbox.merge([newer, foreign])
+        #expect(outbox.items == [foreign, newer])
+        outbox.remove(newer)
+        outbox.merge([current, newer])
+        #expect(outbox.items == [foreign])
+        #expect(outbox.nextOrder(at: 0) == 6)
     }
 
     @Test func sealsAgainForANewKey() throws {

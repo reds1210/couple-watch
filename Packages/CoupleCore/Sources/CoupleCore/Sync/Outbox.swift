@@ -2,13 +2,35 @@ import Foundation
 
 /// The items waiting to be sent, oldest first.
 struct Outbox: Sendable {
+    private struct Version: Hashable {
+        let id: String
+        let order: Int64
+
+        init(_ item: OutboxItem) {
+            id = item.id
+            order = item.order
+        }
+    }
+
     private(set) var items: [OutboxItem] = []
     private var lastOrder: Int64 = 0
+    /// What was sent, given up or replaced here. The store may still contain it for a moment.
+    private var settled: Set<Version> = []
 
-    /// Puts the items of an earlier run in front of the ones that were added since the start.
-    mutating func restore(_ stored: [OutboxItem]) {
-        let known = Set(items.map(\.id))
-        items = (stored.filter { !known.contains($0.id) } + items).sorted { $0.order < $1.order }
+    /// Adds what is in the store: the items of an earlier run, and the ones that an extension could not send.
+    /// The newer version of an item wins.
+    mutating func merge(_ stored: [OutboxItem]) {
+        for item in stored where !settled.contains(Version(item)) {
+            guard let index = items.firstIndex(where: { $0.id == item.id }) else {
+                items.append(item)
+                continue
+            }
+            if items[index].order < item.order {
+                settled.insert(Version(items[index]))
+                items[index] = item
+            }
+        }
+        items.sort { $0.order < $1.order }
         lastOrder = max(lastOrder, items.last?.order ?? 0)
     }
 
@@ -20,7 +42,7 @@ struct Outbox: Sendable {
 
     /// Adds an item behind all others. It takes the place of a waiting item with the same id.
     mutating func insert(_ item: OutboxItem) {
-        items.removeAll { $0.id == item.id }
+        if let index = items.firstIndex(where: { $0.id == item.id }) { settle(at: index) }
         items.append(item)
     }
 
@@ -29,8 +51,12 @@ struct Outbox: Sendable {
     mutating func remove(_ item: OutboxItem) -> Bool {
         guard let index = items.firstIndex(where: { $0.id == item.id && $0.order == item.order })
         else { return false }
-        items.remove(at: index)
+        settle(at: index)
         return true
+    }
+
+    private mutating func settle(at index: Int) {
+        settled.insert(Version(items.remove(at: index)))
     }
 
     func contains(_ item: OutboxItem) -> Bool {

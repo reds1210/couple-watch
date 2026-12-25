@@ -169,7 +169,12 @@ public actor FileSyncStore: SyncStore {
     public func removeOutboxItem(_ item: OutboxItem) throws {
         let file = outboxFile(item.id)
         guard let stored = read(OutboxItem.self, from: file), stored.order == item.order else { return }
-        try FileManager.default.removeItem(at: file)
+        do {
+            try FileManager.default.removeItem(at: file)
+        } catch {
+            // Another process may have sent the same item and was faster.
+            if FileManager.default.fileExists(atPath: file.path) { throw error }
+        }
     }
 
     public func loadStates() -> [SealedState] {

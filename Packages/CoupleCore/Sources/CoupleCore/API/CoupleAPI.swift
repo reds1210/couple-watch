@@ -65,6 +65,7 @@ public struct CoupleAPI: Sendable {
         try await exchange(.post, ["invites", "confirm"], InviteReference(inviteId: id))
     }
 
+    /// Makes an invitation useless, for example because its answer could not be opened.
     public func cancelInvite(id: String) async throws(APIError) {
         try await submit(.post, ["invites", "cancel"], InviteReference(inviteId: id))
     }
@@ -89,6 +90,7 @@ public struct CoupleAPI: Sendable {
         try await submit(.put, ["devices", "me", "push"], registration)
     }
 
+    /// The current epoch, and when the partner's devices were last seen.
     public func couple() async throws(APIError) -> CoupleInfo {
         try await fetch(["couple"])
     }
@@ -125,6 +127,7 @@ public struct CoupleAPI: Sendable {
 
     // MARK: - State
 
+    /// Stores an own value or the common one. The server ignores it when it has a later one.
     public func putState(_ slot: Slot, _ value: PutStateRequest) async throws(APIError) -> PutStateResponse {
         try await exchange(.put, ["state", slot.rawValue], value)
     }
@@ -155,6 +158,7 @@ public struct CoupleAPI: Sendable {
 
     // MARK: - Live sessions
 
+    /// Passes a message on to the partner. The server keeps it only in memory.
     public func postLive(session: String, _ message: PostLiveRequest) async throws(APIError) {
         try await submit(.post, ["live", session], message)
     }

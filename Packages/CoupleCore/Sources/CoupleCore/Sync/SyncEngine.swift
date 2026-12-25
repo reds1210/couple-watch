@@ -13,7 +13,8 @@ import Foundation
 /// itself alive.
 ///
 /// Only one process may run the loop or call `catchUp(_:)` in `.commit` mode for a pair. An extension that shares
-/// a `FileSyncStore` with the app may use `.peek`, `send(_:)` and `flush()`.
+/// a `FileSyncStore` with the app may use `.peek`, `send(_:)` and `flush()`. What it could not send, the app sends
+/// with its next `start()`, `wake()` or `catchUp(_:)`.
 public actor SyncEngine {
     /// Numbers that rarely need a change.
     public struct Settings: Sendable, Hashable {
@@ -71,6 +72,8 @@ public actor SyncEngine {
     private var deletions: [Slot: Timestamp] = [:]
     /// The stored state values may still be sealed with an older key.
     private var mayNeedRenewal = true
+    /// An extension may have left items in the store since it was read.
+    private var mayHaveNewItems = false
     private var listeners = Broadcaster<SyncUpdate>()
 
     /// What the connection is doing right now. Changes are also part of `updates()`.
@@ -143,6 +146,7 @@ public actor SyncEngine {
         isRunning = true
         polling = settings.polling
         backoffs = [:]
+        mayHaveNewItems = isLoaded
         launchAll()
     }
 
@@ -158,6 +162,7 @@ public actor SyncEngine {
     public func wake() {
         guard isRunning else { return }
         backoffs = [:]
+        mayHaveNewItems = isLoaded
         polling.probe()
         runners.removeValue(forKey: .poll)?.cancel()
         endPauses()
@@ -391,7 +396,7 @@ public actor SyncEngine {
     /// number of items that are left. For App Intents and extensions, which must not end before a touch is out.
     @discardableResult
     public func flush() async -> Int {
-        await load()
+        await loadNewItems()
         await sendOnce()
         return outbox.items.count
     }
@@ -406,7 +411,12 @@ public actor SyncEngine {
     }
 
     private func runSending(_ lane: Lane) async {
-        while !Task.isCancelled, missingEpoch == nil, let item = outbox.first(isEvent: lane == .sendEvents) {
+        while !Task.isCancelled, missingEpoch == nil {
+            if mayHaveNewItems {
+                await loadNewItems()
+                continue
+            }
+            guard let item = outbox.first(isEvent: lane == .sendEvents) else { break }
             if let error = await deliver(item) {
                 guard !Task.isCancelled, await recover(from: error, in: lane) else { return }
             }
@@ -551,6 +561,7 @@ public actor SyncEngine {
                 if result.isComplete { break }
             }
             if mode == .commit, !isRunning {
+                await loadNewItems()
                 await renewStoredStates()
                 await sendOnce()
             }
@@ -663,7 +674,7 @@ public actor SyncEngine {
         reader = LogReader(member: member, position: position)
         announcedStateRev = position.stateRev
         fetchedStateRev = position.stateRev
-        outbox.restore(stored.outbox.filter { $0.isReadable(with: keys, by: member) })
+        outbox.merge(stored.outbox.filter { $0.isReadable(with: keys, by: member) })
         for state in stored.states.sorted(by: { $0.rev < $1.rev }) {
             // What the keys no longer open was reported when it arrived.
             let update = reader.update(for: state, with: keys)
@@ -671,6 +682,15 @@ public actor SyncEngine {
             listeners.send(update)
         }
         if let failure = stored.failure { listeners.send(.storageFailed(failure)) }
+    }
+
+    /// Reads the outbox again, because an extension that shares the store may have left something there.
+    private func loadNewItems() async {
+        guard isLoaded else { return await load() }
+        mayHaveNewItems = false
+        guard !isUnpaired, !hasLeftovers, let stored = try? await store.loadOutbox(), !isUnpaired else { return }
+        outbox.merge(stored.filter { $0.isReadable(with: keys, by: member) })
+        for lane in [Lane.sendEvents, .sendStates] { launch(lane) }
     }
 
     private static func read(_ store: any SyncStore) async -> Stored {

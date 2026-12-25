@@ -24,7 +24,7 @@ public enum Freshness: Sendable, Hashable {
         case ..<Self.minute: self = .justNow
         case ..<Self.hour: self = .minutes(Int(age / Self.minute))
         case ..<Self.day: self = .hours(Int(age / Self.hour))
-        default: self = .days(Int(age / Self.day))
+        default: self = .days(Int(clamping: age / Self.day))
         }
     }
 
