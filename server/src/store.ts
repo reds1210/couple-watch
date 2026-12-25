@@ -2,7 +2,10 @@
 
 import { LIMITS, type DeviceKind, type InviteStatus, type Member, type Notify, type Slot } from "./protocol";
 
-/** Applied in order; the number already applied is remembered under the key `schema`. Only ever append. */
+/**
+ * Applied in order; the number already applied is remembered under the key `schema`. Only ever append.
+ * No text may end with a comment: the runtime refuses it because it finds no statement after the last semicolon.
+ */
 const MIGRATIONS = [
   `
   CREATE TABLE couple (
@@ -87,13 +90,19 @@ const MIGRATIONS = [
     data BLOB NOT NULL               -- at most 512 KB, far below the 8 MB a row may hold, so no chunks
   );
   `,
+  `
+  -- The end of the recipient's quiet hours. There is no notification before that.
+  ALTER TABLE events ADD COLUMN later_at INTEGER;
+  CREATE INDEX events_late ON events (later_at) WHERE later_at IS NOT NULL AND receipt_seq IS NULL;
+  -- Every later_at up to here has had its turn.
+  ALTER TABLE couple ADD COLUMN late_until INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export type CoupleRow = {
   couple_id: string;
   epoch: number;
   seq: number;
-  state_rev: number;
   housekeeping_at: number;
 };
 
@@ -144,6 +153,9 @@ export type EventRow = {
   at: number;
   box: string;
 };
+
+/** What only the server needs to know about an event. */
+export type StoredEvent = EventRow & { later_at: number | null };
 
 type ReceiptRow = { seq: number; eventId: string; device: DeviceKind; at: number };
 
@@ -215,7 +227,7 @@ export class Store {
   }
 
   couple(): CoupleRow {
-    return this.sql.exec<CoupleRow>("SELECT couple_id, epoch, seq, state_rev, housekeeping_at FROM couple").one();
+    return this.sql.exec<CoupleRow>("SELECT couple_id, epoch, seq, housekeeping_at FROM couple").one();
   }
 
   nextEpoch(): number {
@@ -359,20 +371,20 @@ export class Store {
 
   // --- events and receipts ----------------------------------------------------------------------------------------
 
-  eventById(id: string): EventRow | undefined {
-    return this.first<EventRow>("SELECT seq, id, sender, epoch, notify, at, box FROM events WHERE id = ?", id);
+  eventById(id: string): { seq: number; sender: Member } | undefined {
+    return this.first("SELECT seq, sender FROM events WHERE id = ?", id);
   }
 
-  eventBySeq(seq: number): EventRow | undefined {
-    return this.first<EventRow>("SELECT seq, id, sender, epoch, notify, at, box FROM events WHERE seq = ?", seq);
+  eventBySeq(seq: number): StoredEvent | undefined {
+    return this.first<StoredEvent>("SELECT seq, id, sender, epoch, notify, at, later_at, box FROM events WHERE seq = ?", seq);
   }
 
-  addEvent(event: Omit<EventRow, "seq">): EventRow {
+  addEvent(event: Omit<StoredEvent, "seq">): StoredEvent {
     const { seq, event_count } = this.sql
       .exec<{ seq: number; event_count: number }>("UPDATE couple SET seq = seq + 1, event_count = event_count + 1 RETURNING seq, event_count")
       .one();
     this.sql.exec(
-      "INSERT INTO events (seq, number, id, sender, epoch, notify, at, box) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO events (seq, number, id, sender, epoch, notify, at, later_at, box) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       seq,
       event_count,
       event.id,
@@ -380,6 +392,7 @@ export class Store {
       event.epoch,
       event.notify,
       event.at,
+      event.later_at,
       event.box,
     );
     for (;;) {
@@ -442,6 +455,28 @@ export class Store {
 
   // --- pushes still to be sent for unconfirmed touches ------------------------------------------------------------
 
+  /** Who sent something whose time (`later_at`) has come since the last call and that still has no receipt. */
+  takeLateSenders(now: number): Member[] {
+    const senders = this.all<{ sender: Member }>(
+      `SELECT DISTINCT sender FROM events
+       WHERE receipt_seq IS NULL AND later_at > (SELECT late_until FROM couple) AND later_at <= ?`,
+      now,
+    ).map((row) => row.sender);
+    if (senders.length > 0) this.sql.exec("UPDATE couple SET late_until = ?", now);
+    return senders;
+  }
+
+  /** Everything `sender` sent during quiet hours that are over by now and that still has no receipt. */
+  lateEvents(sender: Member, now: number): { newest: number | null; count: number } {
+    return this.sql
+      .exec<{ newest: number | null; count: number }>(
+        "SELECT MAX(seq) AS newest, COUNT(*) AS count FROM events WHERE receipt_seq IS NULL AND later_at <= ? AND sender = ?",
+        now,
+        sender,
+      )
+      .one();
+  }
+
   planFallback(seq: number, target: DeviceKind, runAt: number): void {
     this.sql.exec("INSERT OR REPLACE INTO fallbacks (seq, target, run_at) VALUES (?, ?, ?)", seq, target, runAt);
   }
@@ -464,8 +499,23 @@ export class Store {
     return this.first<StateRow>("SELECT sender, slot, rev, epoch, at, deleted, box FROM state WHERE owner = ? AND slot = ?", owner, slot);
   }
 
-  stateSince(rev: number): StateRow[] {
-    return this.all<StateRow>("SELECT sender, slot, rev, epoch, at, deleted, box FROM state WHERE rev > ? ORDER BY rev", rev);
+  // The other person's settings are left out everywhere, also from the revision: otherwise it would tell that they
+  // have just changed what they share.
+
+  stateSince(rev: number, reader: Member): StateRow[] {
+    return this.all<StateRow>(
+      `SELECT sender, slot, rev, epoch, at, deleted, box FROM state
+       WHERE rev > ? AND (slot <> 'settings' OR owner = ?) ORDER BY rev`,
+      rev,
+      reader,
+    );
+  }
+
+  /** The revision of the newest state this person can see. */
+  stateRev(reader: Member): number {
+    return this.sql
+      .exec<{ rev: number }>("SELECT COALESCE(MAX(rev), 0) AS rev FROM state WHERE slot <> 'settings' OR owner = ?", reader)
+      .one().rev;
   }
 
   putState(owner: Member | "both", row: Omit<StateRow, "rev">): number {
@@ -541,6 +591,8 @@ export class Store {
         `SELECT MIN(at) AS at FROM (
            SELECT housekeeping_at AS at FROM couple
            UNION ALL SELECT MIN(run_at) FROM fallbacks
+           UNION ALL SELECT MIN(later_at) FROM events
+             WHERE receipt_seq IS NULL AND later_at > (SELECT late_until FROM couple)
            UNION ALL SELECT MIN(widgets_due_at) FROM devices
          )`,
       )

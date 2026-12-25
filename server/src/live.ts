@@ -23,7 +23,7 @@ export class LiveChannels {
 
   /**
    * Returns false for a request that was sent again, so that it is not delivered twice. The box has to be the same as
-   * well: an app that restarts in the middle of a session begins again at n = 1, and that is new content.
+   * well: whatever happens to `n` in an app, nothing new must be lost here.
    */
   post(session: string, deviceId: string, item: Omit<LiveItem, "c">): boolean {
     const channel = this.use(session);

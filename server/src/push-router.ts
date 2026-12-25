@@ -14,7 +14,7 @@ import type { Env } from "./env";
 import { log } from "./http";
 import type { LongPolls } from "./long-poll";
 import { LIMITS, otherMember, type DeviceKind, type Member } from "./protocol";
-import { TOKEN_COLUMNS, type DeviceRow, type EventRow, type Store } from "./store";
+import { TOKEN_COLUMNS, type DeviceRow, type Store, type StoredEvent } from "./store";
 
 /**
  * The way a touch or message takes, set with the variable `TOUCH_ROUTE` because measurements on real watches may prove
@@ -32,9 +32,9 @@ export function parseTouchRoute(value: string | undefined): TouchRoute {
   return route ?? TOUCH_ROUTES[0];
 }
 
-type AlertEvent = EventRow & Pick<PushedEvent, "notify">;
+type AlertEvent = StoredEvent & Pick<PushedEvent, "notify">;
 
-function wantsAlert(event: EventRow): event is AlertEvent {
+function wantsAlert(event: StoredEvent): event is AlertEvent {
   return event.notify !== "silent";
 }
 
@@ -57,14 +57,19 @@ export class PushRouter {
    * Call in the same turn that stores the event. Later steps are written to the database together with it and carried out
    * by the object's alarm, so they happen even if the object is evicted or restarted in between.
    */
-  eventStored(event: EventRow, now: number): void {
-    const recipient = otherMember(event.sender);
-    this.refreshWidgets(recipient, now);
+  eventStored(event: StoredEvent, now: number): void {
+    this.refreshWidgets(otherMember(event.sender), now);
+    if (event.later_at !== null) this.wakeAt(event.later_at);
+    else this.notify(event, now);
+  }
+
+  /** Sends an event the configured way. One with a `later_at` speaks for everything that waited together with it. */
+  private notify(event: StoredEvent, now: number): void {
     if (!wantsAlert(event)) return;
     // Urgent events never wait for anything, whatever the route.
     const route = event.notify === "urgent" ? "both" : this.route;
     if (route === "poll-then-phone-then-watch") {
-      const watch = this.device(recipient, "watch");
+      const watch = this.device(otherMember(event.sender), "watch");
       if (watch && this.polls.isListening(watch.id, "events", now)) this.plan(event.seq, "phone", now + LIMITS.watchConfirmMs);
       else this.pushPhoneThenWatch(event, now);
       return;
@@ -123,9 +128,17 @@ export class PushRouter {
 
   /** Carries out what is due; called by the alarm. */
   runDue(now: number): void {
+    // Somebody's quiet hours are over: one notification for all that is still unread, in the name of the newest.
+    for (const sender of this.store.takeLateSenders(now)) {
+      const { newest } = this.store.lateEvents(sender, now);
+      const event = newest === null ? undefined : this.store.eventBySeq(newest);
+      if (event) this.notify(event, now);
+    }
     for (const { seq, target } of this.store.fallbacksDue(now)) {
       const event = this.store.eventBySeq(seq);
-      if (!event || !wantsAlert(event)) this.store.dropFallback(seq);
+      // More quiet hours may have ended since then, and their notification includes this one.
+      const replaced = event?.later_at != null && this.store.lateEvents(event.sender, now).newest !== seq;
+      if (!event || !wantsAlert(event) || replaced) this.store.dropFallback(seq);
       else if (target === "phone") this.pushPhoneThenWatch(event, now);
       else this.pushWatchNow(event);
     }
@@ -139,7 +152,8 @@ export class PushRouter {
   private pushAlert(event: AlertEvent, target: DeviceKind, onGone?: () => void): void {
     const device = this.device(otherMember(event.sender), target);
     if (!device?.alert_token) return;
-    const push = this.push(device, "alert", eventPayload(event), event.id);
+    const count = event.later_at === null ? undefined : this.store.lateEvents(event.sender, Date.now()).count;
+    const push = this.push(device, "alert", eventPayload({ ...event, count }), event.id);
     this.inBackground(push.then((outcome) => (outcome === "gone" ? onGone?.() : undefined)));
   }
 

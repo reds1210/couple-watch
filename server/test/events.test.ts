@@ -110,9 +110,17 @@ describe("events", () => {
     for (const query of ["after=-1", "after=x", "after=1.5", "after=0&wait=x", "after=0&limit=x"]) {
       expectError(await a.get(`/v1/events?${query}`), 400, "bad_request");
     }
-    expect((await a.events(0)).items).toEqual([]);
+    for (const later of ["1", 1.5, -1, true, null, Date.now() + LIMITS.laterMs + 60_000]) {
+      expectError(await a.post("/v1/events", { ...good, later }), 400, "bad_request");
+      // Nobody waits for the end of the quiet hours with these, so the field does not matter.
+      for (const notify of ["urgent", "silent"]) {
+        expect((await a.post("/v1/events", { ...good, id: crypto.randomUUID(), notify, later })).status).toBe(200);
+      }
+    }
+    expect((await a.events(0)).items.filter((item) => item.kind === "event" && item.notify === "touch")).toEqual([]);
+    expect((await a.post("/v1/events", { ...good, later: Date.now() + LIMITS.laterMs - 60_000 })).status).toBe(200);
     // Unknown fields are ignored.
-    expect((await a.post("/v1/events", { ...good, later: true })).status).toBe(200);
+    expect((await a.post("/v1/events", { ...good, id: crypto.randomUUID(), unknown: true })).status).toBe(200);
   });
 
   it("may hold a box of 64 KB and no more", async () => {
@@ -123,6 +131,60 @@ describe("events", () => {
     const tooLarge = { id: crypto.randomUUID(), epoch: 1, notify: "silent", box: randomText(LIMITS.boxBytes + 1) };
     expectError(await a.post("/v1/events", tooLarge), 413, "too_large");
     expectError(await a.post("/v1/events", { ...tooLarge, box: "A".repeat(200_000) }), 413, "too_large");
+  });
+});
+
+describe("the key version", () => {
+  it("has to be the current one for everything new", async () => {
+    const a = await createCouple();
+    await join(a);
+    const early = { id: crypto.randomUUID(), epoch: 1, notify: "touch", box: randomText(60) };
+    expect((await a.post("/v1/events", early)).body).toEqual({ seq: 1 });
+    await join(a, "b"); // the partner has a new phone, and the couple a new key
+
+    const writes = (epoch: number) => [
+      a.post("/v1/events", { id: crypto.randomUUID(), epoch, notify: "touch", box: "AAAA" }),
+      a.put("/v1/state/mood", { epoch, at: Date.now(), box: "AAAA" }),
+      a.post("/v1/live/s", { epoch, n: Date.now(), box: "AAAA" }),
+    ];
+    for (const answer of await Promise.all(writes(1))) expectError(answer, 409, "stale_epoch");
+    for (const answer of await Promise.all(writes(3))) expectError(answer, 400, "bad_request");
+    expect((await a.events(0)).items).toHaveLength(1);
+    expect((await a.get("/v1/state")).body).toEqual({ rev: 0, slots: [] });
+    expect((await Promise.all(writes(2))).map(({ status }) => status)).toEqual([200, 200, 204]);
+    // What is already stored keeps its number: the first answer may have got lost before the key changed.
+    expect(await a.post("/v1/events", early)).toMatchObject({ status: 200, body: { seq: 1 } });
+  });
+});
+
+describe("a quick look", () => {
+  it("shows events without confirming them", async () => {
+    const { a, b, bWatch } = await pair();
+    const { seq } = await a.send("touch");
+    const second = await a.send("touch");
+    // How the notification extension fetches one event.
+    const page = await b.events(second.seq - 1, "&limit=1&peek=1");
+    expect(page).toMatchObject({ items: [{ kind: "event", id: second.id }], latest: 2 });
+    for (const device of [b, bWatch]) await device.events(second.seq, "&peek=1");
+    expect(receipts((await a.events(0)).items)).toEqual([]);
+
+    await b.events(seq, "&peek=0"); // the same as without it
+    expect(receipts((await a.events(0)).items)).toHaveLength(1);
+    expectError(await b.get("/v1/events?after=0&peek=yes"), 400, "bad_request");
+  });
+
+  it("does not wait and leaves the app's own poll alone", async () => {
+    const { a, b } = await pair();
+    let ended = false;
+    const held = b.events(0, "&wait=20").finally(() => (ended = true));
+    await sleep(50);
+    const started = performance.now();
+    expect((await b.events(0, "&wait=20&peek=1")).items).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
+    await sleep(100);
+    expect(ended).toBe(false);
+    const { id } = await a.send("silent");
+    expect((await held).items).toMatchObject([{ id }]);
   });
 });
 
@@ -315,6 +377,21 @@ describe("keeping events", () => {
     const { items } = await b.events(1);
     expect(eventsOf(items).map((item) => item.id)).toEqual(sent.slice(1).map(({ id }) => id));
     expect(receipts(items)).toMatchObject([{ eventId: sent[0]!.id }]);
+  });
+
+  it("goes on with what an earlier version of the server has stored", async () => {
+    const { a, b } = await pair();
+    const { id } = await a.send("silent");
+    // Back to the first version of the tables.
+    await runInDurableObject(stubOf(a), (_, { storage }) => {
+      storage.sql.exec("DROP INDEX events_late; ALTER TABLE events DROP COLUMN later_at; ALTER TABLE couple DROP COLUMN late_until;");
+      storage.kv.put("schema", 1);
+    });
+    await evictDurableObject(stubOf(a));
+    expect((await b.events(0)).items).toMatchObject([{ id }]);
+    const later = Date.now() + 60_000;
+    await a.send("touch", { later });
+    expect(await sql(a, "SELECT later_at FROM events ORDER BY seq")).toEqual([{ later_at: null }, { later_at: later }]);
   });
 
   it("drops events and blobs after 180 days", async () => {

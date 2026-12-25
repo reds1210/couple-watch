@@ -132,19 +132,51 @@ describe("replacing a device", () => {
 });
 
 describe("last seen", () => {
-  it("shows the latest request of the partner's devices", async () => {
+  const lastSeen = async (observer: Device, kind = "watch") =>
+    (await observer.get("/v1/couple")).body.partner.devices.find((device: any) => device.kind === kind).lastSeenAt;
+
+  it("shows when the partner's app was open", async () => {
     const { a, bWatch } = await pair();
     const start = Date.now();
     setClock(start + 10 * 60_000);
     await bWatch.events(0);
     setClock(start + 10 * 60_000 + 30_000);
     await bWatch.events(0);
-    const seen = async () =>
-      (await a.get("/v1/couple")).body.partner.devices.find((device: any) => device.kind === "watch").lastSeenAt;
-    expect(await seen()).toBe(start + 10 * 60_000 + 30_000);
+    expect(await lastSeen(a)).toBe(start + 10 * 60_000 + 30_000);
     // The database only follows once a minute, which is enough after an eviction.
     await evictDurableObject(stubOf(a));
-    expect(await seen()).toBe(start + 10 * 60_000);
+    expect(await lastSeen(a)).toBe(start + 10 * 60_000);
+    for (const [minute, use] of [
+      [20, () => bWatch.get("/v1/live/s")],
+      [30, () => bWatch.post("/v1/live/s", { n: 1, epoch: 1, box: "AAAA" })],
+    ] as const) {
+      setClock(start + minute * 60_000);
+      await use();
+      expect(await lastSeen(a)).toBe(start + minute * 60_000);
+    }
+  });
+
+  it("does not count what happens while the app is closed", async () => {
+    const { a, b } = await pair();
+    const { id } = await a.send("touch");
+    const start = Date.now();
+    setClock(start);
+    await b.events(0);
+    setClock(start + 60 * 60_000);
+    const at = Date.now();
+    const background = [
+      await b.get("/v1/events?after=0&peek=1"), // widgets and the notification extension
+      await b.post("/v1/receipts", { ids: [id] }),
+      await b.get("/v1/state"),
+      await b.put("/v1/state/settings", { epoch: 1, at, box: "AAAA" }),
+      await b.put("/v1/state/health", { epoch: 1, at, settings: at, box: "AAAA" }),
+      await b.delete(`/v1/state/health?at=${at}`),
+      await b.post("/v1/events", { id: crypto.randomUUID(), epoch: 1, notify: "silent", box: "AAAA" }),
+      await b.put("/v1/devices/me/push", { environment: "sandbox" }),
+      await b.get("/v1/couple"),
+    ];
+    for (const { status } of background) expect(status).toBeLessThan(300);
+    expect(await lastSeen(a, "phone")).toBe(start);
   });
 });
 
@@ -157,6 +189,7 @@ describe("the limits", () => {
       inviteMs: 15 * minute,
       longPollMs: 25 * second,
       boxBytes: 64 * 1024,
+      liveBoxBytes: 4 * 1024,
       blobBytes: 512 * 1024,
       blobTotalBytes: 200 * 1024 * 1024,
       events: 5000,
@@ -169,6 +202,9 @@ describe("the limits", () => {
       widgetsGapMs: 15 * minute,
       watchConfirmMs: 2.5 * second,
       phoneReceiptMs: 5 * second,
+      laterMs: 24 * 60 * minute,
+      clockAheadMs: minute,
+      streamGapMs: 5 * second,
     });
   });
 });

@@ -141,7 +141,11 @@ export interface PushedEvent {
   sender: string;
   epoch: number;
   notify: "touch" | "message" | "urgent";
+  /** When the server got it, in Unix milliseconds. Shows how long the push took. */
+  at: number;
   box: string;
+  /** Set when this is the newest of so many events that waited for the end of the quiet hours. */
+  count?: number;
 }
 
 /**
@@ -149,15 +153,22 @@ export interface PushedEvent {
  * and rewrites them. A box that does not fit is left out, and the extension fetches it instead.
  */
 export function eventPayload(event: PushedEvent): string {
+  const { count } = event;
+  const text = count === undefined ? event.notify : "morning";
   const aps = {
-    alert: { "title-loc-key": `push.${event.notify}.title`, "loc-key": `push.${event.notify}.body` },
+    alert: {
+      "title-loc-key": `push.${text}.title`,
+      "loc-key": `push.${text}.body`,
+      ...(count === undefined ? {} : { "loc-args": [String(count)] }),
+    },
     "mutable-content": 1,
-    category: event.notify.toUpperCase(),
+    category: text.toUpperCase(),
     "thread-id": "couple",
     sound: "default",
     ...(event.notify === "urgent" ? { "interruption-level": "time-sensitive" } : {}),
   };
-  const reference = { seq: event.seq, id: event.id, s: event.sender, ep: event.epoch };
+  const { seq, id, sender: s, epoch: ep, at } = event;
+  const reference = { seq, id, s, ep, at, ...(count === undefined ? {} : { c: count }) };
   const complete = JSON.stringify({ aps, e: { ...reference, b: event.box } });
   return utf8(complete).byteLength <= MAX_PAYLOAD_BYTES ? complete : JSON.stringify({ aps, e: reference });
 }

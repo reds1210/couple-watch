@@ -78,10 +78,10 @@ export function box(fields: Fields, limit: number): string {
   return value;
 }
 
-/** A whole number from the query string; `fallback` when it is missing. */
-export function queryInteger(query: URLSearchParams, name: string, fallback: number): number {
+/** A whole number from the query string. Without a `fallback` it must be there. */
+export function queryInteger(query: URLSearchParams, name: string, fallback?: number): number {
   const value = query.get(name);
-  if (value === null) return fallback;
-  if (!/^\d{1,15}$/.test(value)) throw invalid(`${name} must be a whole number`);
+  if (value === null && fallback !== undefined) return fallback;
+  if (value === null || !/^\d{1,15}$/.test(value)) throw invalid(`${name} must be a whole number`);
   return Number(value);
 }

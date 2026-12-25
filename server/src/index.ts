@@ -4,8 +4,8 @@ import { codesMatch, parseBearer, randomId } from "./auth";
 import { Couple } from "./couple";
 import { utf8 } from "./encoding";
 import type { Env } from "./env";
+import { health } from "./health";
 import { ApiError, errorResponse, json, readBody } from "./http";
-import { PROTOCOL_VERSION } from "./protocol";
 import { matchRoute, type Route } from "./routes";
 import { bytes, parseObject, text } from "./validate";
 
@@ -28,7 +28,7 @@ export default {
 async function handle(request: Request, url: URL, route: Route, env: Env): Promise<Response> {
   switch (route.name) {
     case "health":
-      return json({ ok: true, protocol: PROTOCOL_VERSION });
+      return await health(url.searchParams, request.signal);
     case "apnsCheck":
       await requireCode(request.headers.get("authorization")?.replace(/^bearer +/i, ""), env.ADMIN_CODE, "admin");
       return json(

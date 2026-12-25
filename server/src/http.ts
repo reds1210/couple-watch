@@ -6,6 +6,8 @@ const STATUS = {
   forbidden: 403,
   not_found: 404,
   conflict: 409,
+  stale_epoch: 409,
+  stale_settings: 409,
   unpaired: 410,
   too_large: 413,
   rate_limited: 429,
@@ -42,6 +44,11 @@ export function noContent(): Response {
 
 export function binary(data: ArrayBuffer): Response {
   return new Response(data, { headers: { ...NO_STORE, "content-type": "application/octet-stream" } });
+}
+
+/** Of all kinds of text this is the one that is passed on piece by piece: nothing on the way compresses or collects it. */
+export function eventStream(body: ReadableStream<Uint8Array>): Response {
+  return new Response(body, { headers: { ...NO_STORE, "content-type": "text/event-stream" } });
 }
 
 /** Turns anything thrown into a response. Unexpected errors are logged without their message, which may quote data. */

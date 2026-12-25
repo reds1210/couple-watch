@@ -93,7 +93,9 @@ describe("asking for the location", () => {
     await sleep(50);
     await request(a);
     await apns.waitFor(1, "location");
-    await b.put("/v1/state/location", { epoch: 1, at: Date.now(), box: randomText(60) });
-    expect((await poll).stateRev).toBe(1);
+    const at = Date.now();
+    await b.putSettings(at);
+    await b.put("/v1/state/location", { epoch: 1, at, settings: at, box: randomText(60) });
+    expect((await poll).stateRev).toBe(2);
   });
 });

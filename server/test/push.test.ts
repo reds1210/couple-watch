@@ -76,8 +76,10 @@ describe("the alert", () => {
         "thread-id": "couple",
         sound: "default",
       },
-      e: { seq, id, s: "a", ep: 1, b: box },
+      e: { seq, id, s: "a", ep: 1, at: expect.any(Number), b: box },
     });
+    // The time the server got it, the same as everywhere else.
+    expect(push!.payload.e.at).toBe((await a.events(0)).items[0]!.at);
   });
 
   it("goes to the watch under its own topic", async () => {
@@ -93,7 +95,6 @@ describe("the alert", () => {
     const { a, b } = await pairWithPushes();
     for (const [environment, host] of [
       ["sandbox", "api.sandbox.push.apple.com"],
-      ["development", "api.sandbox.push.apple.com"],
       ["production", "api.push.apple.com"],
     ] as const) {
       apns.received = [];
@@ -138,7 +139,7 @@ describe("the alert", () => {
         expect(found).toBeDefined();
         return found;
       }))!;
-      expect(push.payload.e).toEqual({ seq, id, s: "a", ep: 1 });
+      expect(push.payload.e).toEqual({ seq, id, s: "a", ep: 1, at: expect.any(Number) });
       expect(push.payload.aps["mutable-content"]).toBe(1);
       expect(utf8(push.raw).byteLength).toBeLessThan(4096);
     }
@@ -223,6 +224,7 @@ describe("the touch path: poll, then phone, then watch", () => {
     const { a, b, bWatch } = await pairWithPushes();
     const phonePoll = b.events(0, "&wait=20"); // a phone that listens does not count
     await bWatch.events(0); // neither does a watch that only had a quick look
+    await bWatch.events(0, "&wait=20&peek=1");
     await sleep(50);
     await a.send("touch");
     await apns.waitFor(1);
@@ -309,6 +311,249 @@ describe("the touch path: poll, then phone, then watch", () => {
     await apns.waitFor(1);
     await passTime(a, LIMITS.phoneReceiptMs + 1);
     expect(apns.alerted).toEqual(["c1".repeat(32), "c2".repeat(32)]);
+  });
+});
+
+describe("quiet hours", () => {
+  const HOUR = 3_600_000;
+  /** Everything that says which notification it is, without the parts every alert has. */
+  const summary = () =>
+    apns.of("alert").map(({ token, headers, payload: { aps, e } }) => ({
+      token,
+      category: aps.category,
+      args: aps.alert["loc-args"],
+      names: headers["apns-collapse-id"],
+      id: e.id,
+      c: e.c,
+    }));
+  const morning = (token: string, id: string, count: number) => ({
+    token,
+    category: "MORNING",
+    args: [String(count)],
+    names: id,
+    id,
+    c: count,
+  });
+
+  it("turn a night with three touches into one notification in the morning", async () => {
+    const { a, b } = await pairWithPushes();
+    const later = Date.now() + 8 * HOUR;
+    const sent = [];
+    const box = randomText(80);
+    for (const notify of ["touch", "message", "touch"] as const) sent.push(await a.send(notify, { later, box }));
+    await settle();
+    expect(apns.received).toEqual([]);
+    expect(await planned(a)).toEqual([]);
+    await passTime(a, 7 * HOUR);
+    expect(apns.received).toEqual([]);
+
+    await passTime(a, HOUR + 1);
+    const { id, seq } = sent[2]!;
+    expect(apns.received).toHaveLength(1);
+    const [push] = apns.received;
+    expect(push!.token).toBe(PHONE.alert);
+    expect(push!.headers).toMatchObject({ "apns-push-type": "alert", "apns-topic": "com.example.couple", "apns-collapse-id": id });
+    expect(push!.payload).toEqual({
+      aps: {
+        alert: { "title-loc-key": "push.morning.title", "loc-key": "push.morning.body", "loc-args": ["3"] },
+        "mutable-content": 1,
+        category: "MORNING",
+        "thread-id": "couple",
+        sound: "default",
+      },
+      e: { seq, id, s: "a", ep: 1, at: expect.any(Number), c: 3, b: box },
+    });
+
+    // The extension reports the whole night at once, and that was it.
+    await b.post("/v1/receipts", { ids: sent.map((event) => event.id) });
+    expect(await planned(a)).toEqual([]);
+    await passTime(a, 20 * HOUR);
+    expect(apns.received).toHaveLength(1);
+  });
+
+  it("go to the watch when the phone does not answer within 5 s", async () => {
+    const { a, b } = await pairWithPushes();
+    const later = Date.now() + 8 * HOUR;
+    const first = await a.send("touch", { later });
+    await a.send("touch", { later });
+    const third = await a.send("touch", { later });
+    await passTime(a, 8 * HOUR + 1);
+    expect(summary()).toEqual([morning(PHONE.alert, third.id, 3)]);
+    expect(await planned(a)).toMatchObject([{ target: "watch" }]);
+
+    // One of the older ones is read meanwhile. That is no answer to the notification, but the number changes.
+    await b.post("/v1/receipts", { ids: [first.id] });
+    await passTime(a, LIMITS.phoneReceiptMs - 100);
+    expect(apns.received).toHaveLength(1);
+    await passTime(a, 100);
+    expect(summary()).toEqual([morning(PHONE.alert, third.id, 3), morning(WATCH.alert, third.id, 2)]);
+    expect(await planned(a)).toEqual([]);
+    await passTime(a, 60_000);
+    expect(apns.received).toHaveLength(2);
+  });
+
+  it("only count what is still unread", async () => {
+    const { a, b } = await pairWithPushes();
+    const later = Date.now() + 8 * HOUR;
+    const sent = [await a.send("touch", { later }), await a.send("touch", { later }), await a.send("touch", { later })];
+    await b.post("/v1/receipts", { ids: [sent[2]!.id] });
+    await passTime(a, 8 * HOUR + 1);
+    // The newest of those that are left gives its name.
+    expect(summary()).toEqual([morning(PHONE.alert, sent[1]!.id, 2)]);
+  });
+
+  it("end quietly when everything has been read", async () => {
+    const { a, bWatch } = await pairWithPushes();
+    const later = Date.now() + 8 * HOUR;
+    // Somebody who is awake after all and has the app open gets it at once.
+    const poll = bWatch.events(0, "&wait=20");
+    await sleep(50);
+    const { id, seq } = await a.send("touch", { later });
+    expect((await poll).items).toMatchObject([{ id }]);
+    expect(await planned(a)).toEqual([]);
+    await bWatch.events(seq);
+    await passTime(a, 8 * HOUR + 1);
+    await passTime(a, 60_000);
+    expect(apns.received).toEqual([]);
+  });
+
+  it("are remembered when the object is evicted, and only once per event", async () => {
+    const { a } = await pairWithPushes();
+    const later = Date.now() + 8 * HOUR;
+    const { id } = await a.send("touch", { later, box: "AAAA" });
+    await a.send("touch", { id, later, box: "AAAA" });
+    await evictDurableObject(stubOf(a));
+    await a.send("touch", { id, later, box: "AAAA" });
+    expect(await runInDurableObject(stubOf(a), (_, state) => state.storage.getAlarm())).toBe(later);
+    await evictDurableObject(stubOf(a));
+    await passTime(a, 8 * HOUR + 1);
+    expect(summary()).toEqual([morning(PHONE.alert, id, 1)]);
+    // The steps after that survive it as well.
+    await evictDurableObject(stubOf(a));
+    await passTime(a, LIMITS.phoneReceiptMs + 1);
+    expect(summary()).toEqual([morning(PHONE.alert, id, 1), morning(WATCH.alert, id, 1)]);
+    // And nothing starts again because of a request that was sent once more.
+    await a.send("touch", { id, later, box: "AAAA" });
+    await passTime(a, 60_000);
+    expect(apns.received).toHaveLength(2);
+  });
+
+  it("do not hold back urgent events, and never announce silent ones", async () => {
+    const { a, b } = await pairWithPushes();
+    const later = Date.now() + 8 * HOUR;
+    await a.send("urgent", { later });
+    await apns.waitFor(2);
+    expect(apns.received.map(({ payload }) => payload.aps.category)).toEqual(["URGENT", "URGENT"]);
+    await a.send("silent", { later });
+    await passTime(a, 8 * HOUR + 1);
+    expect(apns.received).toHaveLength(2);
+    // Neither of them counts in the morning, although both are unread.
+    const { id } = await a.send("touch", { later: Date.now() + HOUR });
+    await passTime(a, HOUR + 1);
+    expect(summary().at(-1)).toEqual(morning(PHONE.alert, id, 1));
+    expect((await b.events(0, "&peek=1")).items).toHaveLength(3);
+  });
+
+  it("that are over already make no difference", async () => {
+    const { a } = await pairWithPushes();
+    for (const later of [0, Date.now() - HOUR]) {
+      apns.received = [];
+      const { id } = await a.send("touch", { later });
+      await apns.waitFor(1);
+      expect(summary()).toEqual([{ token: PHONE.alert, category: "TOUCH", args: undefined, names: id, id, c: undefined }]);
+    }
+  });
+
+  it("of several nights add up, and a newer notification replaces the older one's next step", async () => {
+    const { a } = await pairWithPushes();
+    const start = Date.now();
+    await a.send("touch", { later: start + 8 * HOUR });
+    const second = await a.send("touch", { later: start + 8 * HOUR });
+    // The profile changed in between, so this one ends two seconds later.
+    const third = await a.send("touch", { later: start + 8 * HOUR + 2000 });
+    await passTime(a, 8 * HOUR);
+    expect(summary()).toEqual([morning(PHONE.alert, second.id, 2)]);
+    await passTime(a, 2000);
+    expect(summary().slice(1)).toEqual([morning(PHONE.alert, third.id, 3)]);
+    await passTime(a, 3000); // when the watch would have been next with the first notification
+    expect(apns.received).toHaveLength(2);
+    await passTime(a, 2000);
+    expect(summary().slice(2)).toEqual([morning(WATCH.alert, third.id, 3)]);
+
+    const next = await a.send("touch", { later: Date.now() + 23 * HOUR });
+    await passTime(a, 23 * HOUR);
+    expect(summary().slice(3)).toEqual([morning(PHONE.alert, next.id, 4)]);
+  });
+
+  it("are counted for each person on their own", async () => {
+    const { a, b } = await pairWithPushes();
+    const tokenOfA = "c1".repeat(32);
+    await a.setPush({ alert: tokenOfA });
+    const later = Date.now() + 8 * HOUR;
+    await a.send("touch", { later });
+    const toB = await a.send("touch", { later });
+    const toA = await b.send("touch", { later });
+    await passTime(a, 8 * HOUR + 1);
+    expect(summary()).toHaveLength(2);
+    expect(summary()).toContainEqual(morning(PHONE.alert, toB.id, 2));
+    expect(summary()).toContainEqual(morning(tokenOfA, toA.id, 1));
+  });
+
+  it.each([
+    ["poll-then-phone-then-watch", [PHONE.alert], [WATCH.alert]],
+    ["phone-only", [PHONE.alert], []],
+    ["watch-only", [WATCH.alert], []],
+    ["both", [PHONE.alert, WATCH.alert], []],
+  ] as const)("end on the way a touch would take: %s", async (route, atOnce, afterwards) => {
+    const { a } = await pairWithPushes();
+    await setRoute(a, route);
+    await a.send("touch", { later: Date.now() + HOUR });
+    await passTime(a, HOUR + 1);
+    expect([...apns.alerted].sort()).toEqual([...atOnce].sort());
+    apns.received = [];
+    await passTime(a, 60_000);
+    expect(apns.alerted).toEqual(afterwards);
+  });
+
+  it("do not delay the watch when Apple no longer knows the phone", async () => {
+    const { a } = await pairWithPushes();
+    apns.answer = (push) => (push.token === PHONE.alert ? FakeApns.reject(410, "Unregistered") : new Response(null, { status: 200 }));
+    const { id } = await a.send("touch", { later: Date.now() + HOUR });
+    await passTime(a, HOUR + 1);
+    expect(summary()).toEqual([morning(PHONE.alert, id, 1), morning(WATCH.alert, id, 1)]);
+  });
+
+  it("keep to 4096 bytes as well", async () => {
+    const { a } = await pairWithPushes();
+    const first = await a.send("touch", { later: Date.now() + HOUR, box: "A".repeat(3000) });
+    await passTime(a, HOUR + 1);
+    const around = utf8(apns.received[0]!.raw).byteLength - 3000;
+    for (const [size, fits] of [[4096 - around, true], [4096 - around + 4, false]] as const) {
+      apns.received = [];
+      const { id, seq } = await a.send("touch", { later: Date.now() + HOUR, box: "A".repeat(size) });
+      await passTime(a, HOUR + 1);
+      const [push] = apns.received;
+      const count = seq - first.seq + 1;
+      expect(push!.payload.e).toEqual({
+        seq,
+        id,
+        s: "a",
+        ep: 1,
+        at: expect.any(Number),
+        c: count,
+        ...(fits ? { b: "A".repeat(size) } : {}),
+      });
+      if (fits) expect(utf8(push!.raw).byteLength).toBe(4096);
+    }
+  });
+
+  it("let the widgets follow at once", async () => {
+    const { a, b } = await pairWithPushes();
+    await b.setPush({ widgets: PHONE.widgets });
+    await a.send("touch", { later: Date.now() + HOUR });
+    await apns.waitFor(1, "widgets");
+    await settle();
+    expect(apns.alerted).toEqual([]);
   });
 });
 

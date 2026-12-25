@@ -7,12 +7,14 @@ import { LiveChannels } from "./live";
 import { LongPolls } from "./long-poll";
 import {
   DEVICE_KINDS,
+  GUARDED_SLOTS,
   LIMITS,
   MEMBERS,
   NOTIFY_KINDS,
   SLOTS,
   otherMember,
   type Member,
+  type Notify,
   type Slot,
 } from "./protocol";
 import { PushRouter } from "./push-router";
@@ -41,6 +43,9 @@ type DeviceRoute = Exclude<RouteName, OpenRoute | "health" | "apnsCheck">;
 const SESSION = /^[A-Za-z0-9_-]{1,64}$/;
 const PUSH_TOKEN = /^(?:[0-9a-f]{2}){8,256}$/i;
 
+/** One write from a clock that is far ahead must not block its slot until that time has come. */
+const stateTime = (at: number, now: number) => Math.min(at, now + LIMITS.clockAheadMs);
+
 /**
  * Everything two people share, in one place. The object handles one thing at a time, so whatever a handler does between
  * two `await`s happens as a whole: that is why handlers check, write and plan pushes without awaiting anything.
@@ -51,7 +56,7 @@ export class Couple extends DurableObject<Env> {
   private readonly live = new LiveChannels();
   private readonly limiter = new RateLimiter();
   private readonly pushes: PushRouter;
-  /** Exact times of the latest requests; the database only gets them once a minute. */
+  /** Exact times for `seen()`; the database only gets them once a minute. */
   private readonly lastSeen = new Map<string, number>();
   private status: StoreStatus;
   private alarmAt: number | null = null;
@@ -148,11 +153,16 @@ export class Couple extends DurableObject<Env> {
     this.refuseIfUnpaired();
     const device = token && this.status === "active" ? this.store.device(token.deviceId) : undefined;
     if (!device || !constantTimeEqual(hash, device.secret_hash)) throw new ApiError("unauthorized", "the token is not valid");
+    return device;
+  }
 
-    const now = Date.now();
+  /**
+   * `lastSeenAt` tells the partner whether the app is open right now. So only what an open app does counts: polling and
+   * live sessions. Uploads in the background, widgets and the notification extension would look the same otherwise.
+   */
+  private seen(device: DeviceRow, now: number): void {
     this.lastSeen.set(device.id, now);
     if (now - device.last_seen_at >= LIMITS.lastSeenMs) this.store.setLastSeen(device.id, now);
-    return device;
   }
 
   /** For requests that were held open: the couple or the device may be gone by now. */
@@ -363,8 +373,7 @@ export class Couple extends DurableObject<Env> {
 
   private putPushTokens({ device, body }: Call): Response {
     const input = parseObject(body);
-    // Apple calls the test environment both "sandbox" and "development".
-    const environment = oneOf(input, "environment", ["sandbox", "production", "development"]);
+    const environment = oneOf(input, "environment", ["sandbox", "production"]);
     const changes: [TokenName, string | null][] = [];
     for (const name of Object.keys(TOKEN_COLUMNS) as TokenName[]) {
       const token = input[name];
@@ -375,7 +384,7 @@ export class Couple extends DurableObject<Env> {
       changes.push([name, token === null ? null : token.toLowerCase()]);
     }
     this.store.atomically(() => {
-      this.store.setPushEnvironment(device.id, environment === "production" ? "production" : "sandbox");
+      this.store.setPushEnvironment(device.id, environment);
       for (const [name, token] of changes) this.store.setPushToken(device.id, name, token);
     });
     return noContent();
@@ -404,40 +413,57 @@ export class Couple extends DurableObject<Env> {
 
   private postEvent({ device, body, now }: Call): Response {
     const input = parseObject(body);
-    const event = {
-      id: uuid(input, "id"),
-      sender: device.member,
-      epoch: this.epoch(input),
-      notify: oneOf(input, "notify", NOTIFY_KINDS),
-      at: now,
-      box: box(input, LIMITS.boxBytes),
-    };
-    const known = this.store.eventById(event.id);
+    const id = uuid(input, "id");
+    // First of all, so that a repeated request gets its answer even if the couple has a new key by now.
+    const known = this.store.eventById(id);
     if (known) {
       if (known.sender !== device.member) throw new ApiError("conflict", "this id is already in use");
       return json({ seq: known.seq });
     }
+    const notify = oneOf(input, "notify", NOTIFY_KINDS);
+    const event = {
+      id,
+      sender: device.member,
+      epoch: this.epoch(input),
+      notify,
+      at: now,
+      later_at: this.later(input, notify, now),
+      box: box(input, LIMITS.boxBytes),
+    };
     const stored = this.store.atomically(() => this.store.addEvent(event));
     this.pushes.eventStored(stored, now); // Before waking anybody: it looks at who is listening.
     this.polls.wake("events");
     return json({ seq: stored.seq });
   }
 
+  /** The end of the recipient's quiet hours, or null when the notification does not have to wait. */
+  private later(input: Fields, notify: Notify, now: number): number | null {
+    if (input.later === undefined || notify === "urgent" || notify === "silent") return null;
+    const later = integer(input, "later", 0);
+    if (later > now + LIMITS.laterMs) throw new ApiError("bad_request", "later may be at most 24 hours ahead");
+    return later > now ? later : null;
+  }
+
   private getEvents({ device, query, signal, now }: Call): Promise<Response> {
     const after = queryInteger(query, "after", 0);
     const limit = Math.min(Math.max(queryInteger(query, "limit", LIMITS.pageSize), 1), LIMITS.maxPageSize);
-    const knownRev = queryInteger(query, "stateRev", this.store.couple().state_rev);
-    // Asking for what comes after N says that everything up to N has arrived.
-    this.received(this.store.unreceivedUpTo(otherMember(device.member), after), device, now);
+    const knownRev = queryInteger(query, "stateRev", this.store.stateRev(device.member));
+    // Widgets and the notification extension only have a look: no receipts, no waiting, no effect on the app's own poll.
+    const peek = queryInteger(query, "peek", 0) === 1;
+    if (!peek) {
+      this.seen(device, now);
+      // Asking for what comes after N says that everything up to N has arrived.
+      this.received(this.store.unreceivedUpTo(otherMember(device.member), after), device, now);
+    }
 
     const answer = (last: boolean): Response | undefined => {
       this.refuseIfRevoked(device);
       const items = this.store.itemsAfter(after, limit);
-      const { seq, state_rev } = this.store.couple();
-      if (items.length === 0 && state_rev === knownRev && !last) return undefined;
-      return json({ items, latest: seq, stateRev: state_rev, now: Date.now() });
+      const stateRev = this.store.stateRev(device.member);
+      if (items.length === 0 && stateRev === knownRev && !last) return undefined;
+      return json({ items, latest: this.store.couple().seq, stateRev, now: Date.now() });
     };
-    return this.polls.run({ deviceId: device.id, kind: "events", waitMs: this.waitMs(query), signal, answer });
+    return this.polls.run({ deviceId: device.id, kind: "events", waitMs: peek ? 0 : this.waitMs(query), signal, answer });
   }
 
   private postReceipts({ device, body, now }: Call): Response {
@@ -455,8 +481,13 @@ export class Couple extends DurableObject<Env> {
     this.polls.wake("events");
   }
 
+  /** The key version of something new. It has to be the current one, otherwise the partner's phone may not have the key. */
   private epoch(input: Fields): number {
-    return integer(input, "epoch", 1, this.store.couple().epoch);
+    const epoch = integer(input, "epoch", 1);
+    const current = this.store.couple().epoch;
+    if (epoch < current) throw new ApiError("stale_epoch", "the couple has a newer key");
+    if (epoch > current) throw new ApiError("bad_request", "epoch is newer than the couple's");
+    return epoch;
   }
 
   private waitMs(query: URLSearchParams): number {
@@ -475,48 +506,59 @@ export class Couple extends DurableObject<Env> {
     const slot = this.slot(param);
     const input = parseObject(body);
     const epoch = this.epoch(input);
-    // One write from a clock that is far ahead must not block the slot until that time has come.
-    const at = Math.min(integer(input, "at", 0), now + LIMITS.clockAheadMs);
+    const at = stateTime(integer(input, "at", 0), now);
     const content = box(input, LIMITS.boxBytes);
+    if (GUARDED_SLOTS.includes(slot)) this.refuseOldSettings(device.member, integer(input, "settings", 0));
 
     const owner = slot === "shared" ? "both" : device.member;
     const known = this.store.stateOf(owner, slot);
     if (known) {
       const repeated = known.at === at && known.epoch === epoch && known.sender === device.member && known.box === content;
-      if (at < known.at || repeated) return json({ rev: this.store.couple().state_rev });
+      if (at < known.at || repeated) return json({ rev: this.store.stateRev(device.member) });
     }
     const rev = this.store.atomically(() => this.store.putState(owner, { sender: device.member, slot, epoch, at, deleted: 0, box: content }));
-    this.stateChanged(device.member, now);
+    this.stateChanged(device.member, slot, now);
     return json({ rev });
   }
 
-  private deleteState({ device, param, now }: Call): Response {
+  /**
+   * Refuses content that was worked out before the person last changed what they share. Without this, a watch that has
+   * not heard of the change yet could publish once more what was just switched off.
+   */
+  private refuseOldSettings(member: Member, basis: number): void {
+    const settings = this.store.stateOf(member, "settings");
+    if (!settings || settings.deleted || basis < settings.at) {
+      throw new ApiError("stale_settings", "the settings have changed since this was worked out, or there are none");
+    }
+  }
+
+  private deleteState({ device, param, query, now }: Call): Response {
     const slot = this.slot(param);
+    const at = stateTime(queryInteger(query, "at"), now);
     const owner = slot === "shared" ? "both" : device.member;
     const known = this.store.stateOf(owner, slot);
     // The time stays behind, so that an upload from before the deletion cannot bring the content back.
-    const at = Math.max(now, (known?.at ?? 0) + 1);
-    if (known?.deleted) {
-      this.store.setStateTime(owner, slot, at);
-      return json({ rev: this.store.couple().state_rev });
+    if (known && (known.deleted || at < known.at)) {
+      if (at > known.at) this.store.setStateTime(owner, slot, at);
+      return json({ rev: this.store.stateRev(device.member) });
     }
     const { epoch } = this.store.couple();
     const rev = this.store.atomically(() => this.store.putState(owner, { sender: device.member, slot, epoch, at, deleted: 1, box: "" }));
-    this.stateChanged(device.member, now);
+    this.stateChanged(device.member, slot, now);
     return json({ rev });
   }
 
-  private stateChanged(by: Member, now: number): void {
-    this.pushes.refreshWidgets(otherMember(by), now);
+  private stateChanged(by: Member, slot: Slot, now: number): void {
+    if (slot !== "settings") this.pushes.refreshWidgets(otherMember(by), now);
     this.polls.wake("events");
   }
 
-  private getState({ query }: Call): Response {
-    const slots = this.store.stateSince(queryInteger(query, "since", 0)).map(({ deleted, ...slot }) => ({
+  private getState({ device, query }: Call): Response {
+    const slots = this.store.stateSince(queryInteger(query, "since", 0), device.member).map(({ deleted, ...slot }) => ({
       ...slot,
       ...(deleted ? { deleted: true } : {}),
     }));
-    return json({ rev: this.store.couple().state_rev, slots });
+    return json({ rev: this.store.stateRev(device.member), slots });
   }
 
   // --- blobs ------------------------------------------------------------------------------------------------------
@@ -545,6 +587,7 @@ export class Couple extends DurableObject<Env> {
 
   private postLive({ device, param, body, now }: Call): Response {
     const session = this.session(param);
+    this.seen(device, now);
     const input = parseObject(body);
     const item = {
       sender: device.member,
@@ -557,8 +600,9 @@ export class Couple extends DurableObject<Env> {
     return noContent();
   }
 
-  private getLive({ device, param, query, signal }: Call): Promise<Response> {
+  private getLive({ device, param, query, signal, now }: Call): Promise<Response> {
     const session = this.session(param);
+    this.seen(device, now);
     const cursor = queryInteger(query, "after", 0);
     const answer = (last: boolean): Response | undefined => {
       this.refuseIfRevoked(device);

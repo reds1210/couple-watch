@@ -106,9 +106,12 @@ export class Device {
     return call("DELETE", path, { token: this.token });
   }
 
-  async send(notify: Notify = "touch", options: { id?: string; box?: string; epoch?: number } = {}): Promise<{ id: string; seq: number }> {
+  async send(
+    notify: Notify = "touch",
+    options: { id?: string; box?: string; epoch?: number; later?: number } = {},
+  ): Promise<{ id: string; seq: number }> {
     const id = options.id ?? crypto.randomUUID();
-    const answer = await this.post("/v1/events", { id, epoch: options.epoch ?? 1, notify, box: options.box ?? randomText(60) });
+    const answer = await this.post("/v1/events", { id, epoch: 1, notify, box: randomText(60), ...options });
     expect(answer.status).toBe(200);
     return { id, seq: answer.body.seq };
   }
@@ -117,6 +120,11 @@ export class Device {
     const answer = await this.get(`/v1/events?after=${after}${query}`);
     expect(answer.status).toBe(200);
     return answer.body;
+  }
+
+  /** Stores sharing settings, without which most health data is refused. */
+  async putSettings(at: number, epoch = 1): Promise<void> {
+    expect((await this.put("/v1/state/settings", { epoch, at, box: randomText(40) })).status).toBe(200);
   }
 
   async setPush(tokens: Record<string, unknown>, environment = "production"): Promise<void> {

@@ -20,15 +20,16 @@ describe("the live channel", () => {
     const { a, b, aWatch } = await pair();
     const session = randomText(16);
     const box = randomText(50);
-    expect((await post(a, session, 1, box)).status).toBe(204);
-    await post(b, session, 1);
-    await post(a, session, 2);
+    const n = Date.now();
+    expect((await post(a, session, n, box)).status).toBe(204);
+    await post(b, session, n);
+    await post(a, session, n + 1);
 
     const seenByB = await read(b, session);
     expect(seenByB).toEqual({
       items: [
-        { c: 1, sender: "a", n: 1, epoch: 1, box, at: expect.any(Number) },
-        { c: 3, sender: "a", n: 2, epoch: 1, box: expect.any(String), at: expect.any(Number) },
+        { c: 1, sender: "a", n, epoch: 1, box, at: expect.any(Number) },
+        { c: 3, sender: "a", n: n + 1, epoch: 1, box: expect.any(String), at: expect.any(Number) },
       ],
       cursor: 3,
       now: expect.any(Number),
@@ -67,13 +68,13 @@ describe("the live channel", () => {
     expect((await read(b, "s")).items.map((item) => item.c)).toEqual([1, 2]);
   });
 
-  it("does not lose items when an app restarts and counts from 1 again", async () => {
+  it("never drops anything new, whatever its number", async () => {
     const { a, b } = await pair();
     await post(a, "s", 1);
     await post(a, "s", 2);
-    const afterRestart = randomText(40);
-    await post(a, "s", 1, afterRestart);
-    expect((await read(b, "s", "?after=2")).items).toMatchObject([{ c: 3, n: 1, box: afterRestart }]);
+    const box = randomText(40);
+    await post(a, "s", 1, box);
+    expect((await read(b, "s", "?after=2")).items).toMatchObject([{ c: 3, n: 1, box }]);
   });
 
   it("starts over with a cursor from a channel that is gone", async () => {
