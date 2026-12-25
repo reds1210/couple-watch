@@ -204,6 +204,12 @@ import Testing
         (410, "unpaired", .unpaired, .wipe),
         // A proxy that says "gone" must never delete the memories of two people.
         (410, "", .unexpected(status: 410), .backoff),
+        // Without a code the answer is not from our server, so nothing is final.
+        (400, "", .unexpected(status: 400), .backoff),
+        (401, "", .unexpected(status: 401), .backoff),
+        (403, "", .unexpected(status: 403), .backoff),
+        (404, "", .unexpected(status: 404), .backoff),
+        (413, "", .unexpected(status: 413), .backoff),
         (413, "too_large", .tooLarge, .never),
         (429, "rate_limited", .rateLimited(retryAfter: nil), .backoff),
         (500, "server_error", .server(status: 500), .backoff),

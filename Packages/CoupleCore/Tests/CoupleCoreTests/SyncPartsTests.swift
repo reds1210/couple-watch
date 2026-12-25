@@ -394,7 +394,7 @@ import Testing
         try await store.savePosition(SyncPosition(coupleId: "d", seq: 1, stateRev: 0))
         #expect(try await store.loadPosition() == SyncPosition(coupleId: "d", seq: 1, stateRev: 0))
 
-        let put = OutboxItem(id: "state-mood", order: 3, epoch: 1, content: .putState(slot: .mood, writtenAt: 5, box: "b"))
+        let put = OutboxItem(id: "state-mood", order: 3, epoch: 1, content: .putState(slot: .mood, writtenAt: .device(5), box: "b"))
         let delete = OutboxItem(id: "state-mood", order: 4, epoch: 1, content: .deleteState(slot: .mood))
         try await store.saveOutboxItem(event("e1", order: 1))
         try await store.saveOutboxItem(event("e2", order: 2))

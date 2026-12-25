@@ -20,10 +20,21 @@ struct KeyRing: Sendable {
         current = keys
     }
 
+    var hasOlderKeys: Bool { !older.isEmpty }
+
     /// The key for an epoch, or an error that names the missing one.
     func require(_ epoch: Int) throws(CoupleCryptoError) -> CoupleKeys {
         guard let keys = self[epoch] else { throw .otherEpoch(epoch) }
         return keys
+    }
+
+    /// Encrypts a content of an older epoch with the current key. nil when the key that sealed it is gone.
+    func reseal(
+        _ box: String, as context: BoxContext, from sender: Member, epoch: Int, by member: Member
+    ) -> String? {
+        guard let old = self[epoch], let content = try? old.openText(box, as: context, from: sender, epoch: epoch)
+        else { return nil }
+        return try? current.sealText(content, as: context, from: member)
     }
 }
 

@@ -22,7 +22,8 @@ public enum APIError: Error, Sendable, Hashable {
     case rateLimited(retryAfter: Double?)
     /// 5xx
     case server(status: Int)
-    /// Any other status, or a 410 that does not come from our server's own logic.
+    /// Any other status, or one from the 400s without an error code: that answer came from a proxy or a wrong
+    /// address and not from our server.
     case unexpected(status: Int)
     /// A success whose content could not be read.
     case unreadableResponse
@@ -68,18 +69,21 @@ extension APIError {
             var error: Content
         }
         let content = (try? WireJSON.decode(Envelope.self, from: response.body))?.error
-        let text = [content?.code, content?.message].compactMap(\.self).joined(separator: ": ")
+        let code = content?.code ?? ""
+        let text = [code, content?.message ?? ""].filter { !$0.isEmpty }.joined(separator: ": ")
         switch response.status {
+        case 429: self = .rateLimited(retryAfter: Self.seconds(response.header("Retry-After")))
+        case 500...599: self = .server(status: response.status)
+        // Only our own server decides for good. Because of these errors the app stops, deletes its data or gives up
+        // what was waiting to be sent.
+        case _ where code.isEmpty: self = .unexpected(status: response.status)
         case 400: self = .badRequest(text)
         case 401: self = .unauthorized
         case 403: self = .forbidden(text)
         case 404: self = .notFound(text)
         case 409: self = .conflict(text)
-        // The app deletes its data because of this answer, so the status alone is not enough.
-        case 410: self = content?.code == "unpaired" ? .unpaired : .unexpected(status: 410)
+        case 410 where code == "unpaired": self = .unpaired
         case 413: self = .tooLarge
-        case 429: self = .rateLimited(retryAfter: Self.seconds(response.header("Retry-After")))
-        case 500...599: self = .server(status: response.status)
         default: self = .unexpected(status: response.status)
         }
     }

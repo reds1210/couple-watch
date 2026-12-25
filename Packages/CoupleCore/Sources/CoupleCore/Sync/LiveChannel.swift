@@ -65,8 +65,7 @@ public actor LiveChannel {
     private var sender: Task<Void, Never>?
     private var polling: PollPolicy
     private var cursor: Int64 = 0
-    /// The highest number that was accepted from the partner. Everything up to it is old or repeated.
-    private var lastReceived = Int64.min
+    private var received = ReceivedNumbers()
     private var lastSent: Int64 = 0
     private var lastSendTime: Duration?
     private var queue: [Outgoing] = []
@@ -192,11 +191,11 @@ public actor LiveChannel {
         var hasNews = isNewSession
         let now = clock.now()
         for item in page.items.sorted(by: { $0.cursor < $1.cursor }) {
-            guard item.sender == member.partner, item.n > lastReceived else { continue }
+            guard item.sender == member.partner, received.isNew(item.n) else { continue }
             // The number counts only once it is proven to be genuine. Otherwise a forged item could block all
             // later ones.
             guard let message = try? keys.open(item, session: session) else { continue }
-            lastReceived = item.n
+            received.insert(item.n)
             hasNews = true
             listeners.send(
                 .message(
@@ -262,8 +261,8 @@ public actor LiveChannel {
 
     /// Encrypts a message under the next number.
     ///
-    /// The numbers follow the clock, so they keep rising when the app starts again in the same session, or when
-    /// the other device of the same person takes over.
+    /// The numbers follow the clock. They keep rising when the app starts again in the same session, and the phone
+    /// and the watch of one person stay close to each other. `ReceivedNumbers` relies on that.
     private func seal(_ message: LiveMessage) -> PostLiveRequest? {
         let n = max(lastSent + 1, clock.now().milliseconds)
         guard let box = try? keys.seal(message, session: session, n: n, from: member) else { return nil }
@@ -286,6 +285,28 @@ public actor LiveChannel {
         case .never, .backoff:
             return usual
         }
+    }
+}
+
+/// Tells new messages from old and repeated ones.
+///
+/// Every device counts on its own, and the server does not say which device of the partner sent a message. A number
+/// may therefore be somewhat lower than the highest one, but no number is accepted twice.
+struct ReceivedNumbers: Sendable {
+    /// How far the clocks of two devices, and the ways of their messages, may lie apart.
+    static let tolerance: Int64 = 5_000
+
+    private var highest: Int64 = 0
+    private var latest: Set<Int64> = []
+
+    func isNew(_ n: Int64) -> Bool {
+        n >= 0 && n > highest - Self.tolerance && !latest.contains(n)
+    }
+
+    mutating func insert(_ n: Int64) {
+        highest = max(highest, n)
+        latest.insert(n)
+        latest = latest.filter { $0 > highest - Self.tolerance }
     }
 }
 

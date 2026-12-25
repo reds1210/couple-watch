@@ -37,6 +37,10 @@ struct Outbox: Sendable {
         items.contains { $0.id == item.id && $0.order == item.order }
     }
 
+    func contains(id: String) -> Bool {
+        items.contains { $0.id == id }
+    }
+
     func first(isEvent: Bool) -> OutboxItem? {
         items.first { $0.isEvent == isEvent }
     }
@@ -50,10 +54,7 @@ extension OutboxItem {
     /// The same item for the current key. nil when the key that sealed it is gone.
     func sealed(for keys: KeyRing, by member: Member) -> OutboxItem? {
         func reseal(_ box: String, as context: BoxContext) -> String? {
-            guard let old = keys[epoch],
-                let content = try? old.openText(box, as: context, from: member, epoch: epoch)
-            else { return nil }
-            return try? keys.current.sealText(content, as: context, from: member)
+            keys.reseal(box, as: context, from: member, epoch: epoch, by: member)
         }
         guard epoch != keys.current.epoch else { return self }
         var item = self

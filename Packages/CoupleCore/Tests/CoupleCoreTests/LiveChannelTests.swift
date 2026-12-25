@@ -36,11 +36,11 @@ private struct LiveListener {
     private let session = WireID.session()
 
     private func channel(
-        _ world: World, _ member: Member, keys: CoupleKeys = Fixture.keys(), clock: TestClock? = nil
+        _ world: World, _ member: Member, _ kind: DeviceKind = .phone, clock: TestClock? = nil
     ) -> LiveChannel {
         LiveChannel(
-            session: session, api: world.api(member), member: member, keys: keys, clock: clock ?? world.clock,
-            random: FixedRandomSource())
+            session: session, api: world.api(member, kind), member: member, keys: Fixture.keys(),
+            clock: clock ?? world.clock, random: FixedRandomSource())
     }
 
     /// An item as the partner's device would send it.
@@ -125,13 +125,49 @@ private struct LiveListener {
         let b = channel(world, .b)
         var atB = await LiveListener(b)
         await b.start()
-        let five = try item(70, n: 5)
-        let items = [five, five, try item(60, n: 4), try item(71, n: 6), five, try item(72, n: 7)]
+        let first = try item(70, n: 60_000)
+        let second = try item(71, n: 65_000)
+        let items = [
+            first, first, second, first, try item(60, n: 1), try item(61, n: 60_000), try item(62, n: 59_999), second,
+            try item(72, n: 70_000), second, first,
+        ]
         for item in items { await world.server.insertLive(item, session: session) }
-        while atB.messages.last?.n != 7 { _ = try await atB.message() }
-        #expect(atB.messages.map(\.n) == [5, 6, 7])
-        #expect(atB.messages.first?.message == .heartRate(bpm: 70, at: 0))
+        while atB.messages.last?.n != 70_000 { _ = try await atB.message() }
+        #expect(atB.messages.map(\.n) == [60_000, 65_000, 70_000])
+        #expect(atB.messages.map(\.message) == [70, 71, 72].map { .heartRate(bpm: $0, at: 0) })
         await b.stop()
+    }
+
+    @Test func numbersOfTwoDevices() {
+        var numbers = ReceivedNumbers()
+        // Every device counts on its own, so the numbers may overlap a little.
+        for n: Int64 in [10_000, 12_000, 11_000, 12_001, 7_002] {
+            #expect(numbers.isNew(n), "\(n)")
+            numbers.insert(n)
+        }
+        for n: Int64 in [10_000, 11_000, 12_000, 7_002, 7_001, 0, -1, .min] { #expect(!numbers.isNew(n), "\(n)") }
+        numbers.insert(.max)
+        #expect(!numbers.isNew(.max) && !numbers.isNew(20_000))
+    }
+
+    @Test func thePartnersPhoneAndWatchTakePartTogether() async throws {
+        let world = World()
+        let b = channel(world, .b)
+        var atB = await LiveListener(b)
+        await b.start()
+        let watch = channel(world, .a, .watch)
+        // The clock of the phone is two seconds ahead.
+        let phone = channel(world, .a, .phone, clock: TestClock(now: world.clock.now() + 2_000))
+        for channel in [watch, phone] { await channel.start() }
+        for round in 0..<3 {
+            let down = LiveMessage.hold(isDown: true, at: Timestamp(Int64(round)))
+            await phone.send(down)
+            #expect(try await atB.message().message == down)
+            let measurement = LiveMessage.heartRate(bpm: 70 + round, at: 0)
+            await watch.send(measurement)
+            #expect(try await atB.message().message == measurement)
+        }
+        for channel in [watch, phone, b] { await channel.stop() }
     }
 
     @Test func forgedItemsAreDroppedAndBlockNothing() async throws {

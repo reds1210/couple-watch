@@ -43,6 +43,9 @@ public struct CoupleAPI: Sendable {
 
     /// Answers an invitation with the sealed key from `InviteLink.seal(_:)`.
     /// Until the other phone confirms, the new credential can only read the progress of the invitation.
+    ///
+    /// After a lost answer repeat the call with the same `sealed` and `recoverySecret`. Anything else looks like a
+    /// second person who wants to use the invitation, and fails with `.conflict`.
     public func claimInvite(
         id: String, sealed: String, recoverySecret: RecoverySecret, device: DeviceKind = .phone
     ) async throws(APIError) -> Registration {

@@ -4,9 +4,11 @@ import Foundation
 
 /// The server of section 5 in memory, as far as `SyncEngine` and `LiveChannel` need it.
 ///
-/// It really waits during a long poll, creates receipts, refuses old epochs and never looks into a box.
+/// It really waits during a long poll, creates receipts and never looks into a box.
 actor FakeServer: HTTPTransport {
     enum Fault: Sendable {
+        /// The request is on its way until `release()`.
+        case delayed
         /// The request never arrives.
         case lostRequest
         /// The server does its work, but the answer gets lost on the way back.
@@ -35,6 +37,9 @@ actor FakeServer: HTTPTransport {
     private var live: [String: [SealedLiveItem]] = [:]
     private var liveCursor: Int64 = 0
     private var isDeleted = false
+    /// Whether it accepts writes under an epoch from before the last pairing.
+    private var takesOldEpochs = false
+    private var isReleased = false
     private var faults: [PlannedFault] = []
     private var polls: [String: Int] = [:]
     private var waiters: [Int: CheckedContinuation<Void, Never>] = [:]
@@ -62,14 +67,21 @@ actor FakeServer: HTTPTransport {
         faults = []
     }
 
+    /// Lets the delayed requests arrive.
+    func release() {
+        isReleased = true
+        signalChange()
+    }
+
     func deleteCouple() {
         isDeleted = true
         signalChange()
     }
 
     /// A new pairing was completed.
-    func beginEpoch(_ epoch: Int) {
+    func beginEpoch(_ epoch: Int, takingOldOnes: Bool = false) {
         self.epoch = epoch
+        takesOldEpochs = takingOldOnes
     }
 
     /// Puts an entry into the log that no honest client would send.
@@ -127,6 +139,11 @@ actor FakeServer: HTTPTransport {
         signalChange()
         let fault = takeFault(for: request.line)
         switch fault {
+        case .delayed:
+            while !isReleased {
+                await waitForChange()
+                try Task.checkCancellation()
+            }
         case .lostRequest: throw ConnectionLost()
         case .status(let status, let code, let headers): return Self.failure(status, code, headers)
         case .lostAnswer, nil: break
@@ -164,12 +181,7 @@ actor FakeServer: HTTPTransport {
             let since = Int64(request.query["since"]!)!
             return try Self.ok(StatePage(rev: stateRev, slots: states.values.filter { $0.rev > since }))
         case (.delete, "state"):
-            stateRev += 1
-            let state = SealedState(
-                sender: device.member, slot: Slot(rawValue: path[1])!, rev: stateRev, epoch: epoch, at: now, box: nil)
-            states[state.storageKey] = state
-            signalChange()
-            return HTTPResponse(status: 204)
+            return try delete(Slot(rawValue: path[1])!, from: device)
         case (.post, "live"):
             let message = try WireJSON.decode(PostLiveRequest.self, from: body)
             insertLive(
@@ -192,7 +204,7 @@ actor FakeServer: HTTPTransport {
         if let known = events.first(where: { $0.id == request.id }) {
             return try Self.ok(PostEventResponse(seq: known.seq))
         }
-        guard request.epoch == epoch else { return Self.failure(400, "bad_request") }
+        guard isValid(request.epoch) else { return Self.failure(400, "bad_request") }
         let event = SealedEvent(
             seq: nextSeq, id: request.id, sender: device.member, epoch: request.epoch, notify: request.notify,
             box: request.box, at: now)
@@ -217,12 +229,27 @@ actor FakeServer: HTTPTransport {
         return try Self.ok(EventsPage(items: Array(items), latest: nextSeq - 1, stateRev: stateRev, now: now))
     }
 
+    private func isValid(_ epoch: Int) -> Bool {
+        epoch == self.epoch || takesOldEpochs && epoch < self.epoch
+    }
+
+    /// The time of the deletion stays, so that an older value cannot come back.
+    private func delete(_ slot: Slot, from device: Device) throws -> HTTPResponse {
+        stateRev += 1
+        var state = SealedState(sender: device.member, slot: slot, rev: stateRev, epoch: epoch, at: now, box: nil)
+        if let known = states[state.storageKey] { state.at = max(now, known.at + 1) }
+        states[state.storageKey] = state
+        signalChange()
+        return try Self.ok(PutStateResponse(rev: stateRev))
+    }
+
     private func put(_ slot: Slot, _ request: PutStateRequest, from device: Device) throws -> HTTPResponse {
-        guard request.epoch == epoch else { return Self.failure(400, "bad_request") }
+        guard isValid(request.epoch) else { return Self.failure(400, "bad_request") }
         var state = SealedState(
-            sender: device.member, slot: slot, rev: 0, epoch: request.epoch, at: request.at, box: request.box)
-        if let known = states[state.storageKey], known.at > request.at {
-            return try Self.ok(PutStateResponse(rev: known.rev))
+            sender: device.member, slot: slot, rev: 0, epoch: request.epoch, at: min(request.at, now + 60_000),
+            box: request.box)
+        if let known = states[state.storageKey], known.at > state.at {
+            return try Self.ok(PutStateResponse(rev: stateRev))
         }
         stateRev += 1
         state.rev = stateRev

@@ -27,9 +27,16 @@ public struct SyncPosition: Codable, Sendable, Hashable {
 public struct OutboxItem: Codable, Sendable, Hashable, Identifiable {
     public enum Content: Codable, Sendable, Hashable {
         case event(notify: NotifyKind, box: String)
-        /// `writtenAt` is the time on the clock of this device. It becomes server time when the item is sent.
-        case putState(slot: Slot, writtenAt: Timestamp, box: String)
+        case putState(slot: Slot, writtenAt: StateTime, box: String)
         case deleteState(slot: Slot)
+    }
+
+    /// When a state value was written. The server keeps the value with the latest time.
+    public enum StateTime: Codable, Sendable, Hashable {
+        /// On the clock of this device. It becomes server time when the item is sent.
+        case device(Timestamp)
+        /// On the clock of the server, which had this value before.
+        case server(Timestamp)
     }
 
     /// The event id, or `state-{slot}`: a newer value of a slot replaces the one that is still waiting.
@@ -127,7 +134,8 @@ public actor MemorySyncStore: SyncStore {
 /// Keeps everything as small files in one folder, for example in the container of an app group.
 ///
 /// Each item has its own file, so that sending a touch never rewrites a waiting drawing. A damaged file is
-/// skipped and never stops the app.
+/// skipped and never stops the app. The files are encrypted, but they contain health values, so the folder belongs
+/// inside a directory that is excluded from backups.
 public actor FileSyncStore: SyncStore {
     private let folder: URL
 

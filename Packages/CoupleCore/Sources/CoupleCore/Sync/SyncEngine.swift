@@ -67,6 +67,10 @@ public actor SyncEngine {
     private var fetchedStateRev: Int64 = 0
     /// The time of the last state value that was sent, so that the server never takes a newer one for older.
     private var lastStateTime = Timestamp(0)
+    /// When the server confirmed the deletion of a value, on the device clock.
+    private var deletions: [Slot: Timestamp] = [:]
+    /// The stored state values may still be sealed with an older key.
+    private var mayNeedRenewal = true
     private var listeners = Broadcaster<SyncUpdate>()
 
     /// What the connection is doing right now. Changes are also part of `updates()`.
@@ -81,7 +85,8 @@ public actor SyncEngine {
     /// - Parameters:
     ///   - api: A client with the credential of this device.
     ///   - keys: The current shared key.
-    ///   - olderKeys: The keys from before a new pairing, if they are still known. They open older entries.
+    ///   - olderKeys: The keys from before a new pairing, if they are still known. They open older entries, and
+    ///     own state values that only they can open are sealed again with the current key.
     ///   - store: Where the position and the outbox live.
     ///   - lastSavedSeq: The highest `ReceivedEvent.seq` in the app's own history. The engine then delivers
     ///     everything after it once more, so that a crash between receiving and saving loses nothing.
@@ -159,10 +164,12 @@ public actor SyncEngine {
         launchAll()
     }
 
-    /// Continues with a new key after a new pairing. Waiting items are encrypted again with it.
+    /// Continues with a new key after a new pairing. Waiting items and the own state values are encrypted again
+    /// with it, because the new phone of the partner knows no other key.
     public func update(keys newKeys: CoupleKeys) {
         guard newKeys != keys.current else { return }
         keys.replaceCurrent(with: newKeys)
+        mayNeedRenewal = true
         if let epoch = missingEpoch, newKeys.epoch >= epoch { missingEpoch = nil }
         guard isRunning else { return }
         cancelRunners()
@@ -245,6 +252,7 @@ public actor SyncEngine {
     }
 
     private func runStateFetching() async {
+        await renewStoredStates()
         while !Task.isCancelled, missingEpoch == nil, fetchedStateRev != announcedStateRev {
             let target = announcedStateRev
             do throws(APIError) {
@@ -295,7 +303,33 @@ public actor SyncEngine {
         let changes = page.slots.filter { $0.rev > before.stateRev && $0.rev <= after.stateRev }
         if !changes.isEmpty { await save { try await store.saveStates(changes) } }
         if after != before { await savePosition() }
+        await renew(changes)
         return reading.updates
+    }
+
+    private func renewStoredStates() async {
+        guard mayNeedRenewal, keys.hasOlderKeys else { return }
+        mayNeedRenewal = false
+        if let states = try? await store.loadStates() { await renew(states) }
+    }
+
+    /// After a new pairing the partner's new phone cannot open what was sealed before. Every device that knows both
+    /// keys therefore seals the own values again. They keep their time, so nothing newer is ever overwritten.
+    private func renew(_ states: [SealedState]) async {
+        for state in states where state.epoch < keys.current.epoch {
+            guard state.sender == member || state.slot == .shared,
+                // A newer version is waiting already.
+                !outbox.contains(id: OutboxItem.id(for: state.slot)),
+                let old = state.box,
+                let box = keys.reseal(
+                    old, as: .state(state.slot), from: state.sender, epoch: state.epoch, by: member)
+            else { continue }
+            await enqueue(
+                OutboxItem(
+                    id: OutboxItem.id(for: state.slot), order: outbox.nextOrder(at: clock.now()),
+                    epoch: keys.current.epoch,
+                    content: .putState(slot: state.slot, writtenAt: .server(state.at), box: box)))
+        }
     }
 
     // MARK: - Sending
@@ -332,7 +366,7 @@ public actor SyncEngine {
         await enqueue(
             OutboxItem(
                 id: OutboxItem.id(for: state.slot), order: outbox.nextOrder(at: now), epoch: keys.current.epoch,
-                content: .putState(slot: state.slot, writtenAt: now, box: box)))
+                content: .putState(slot: state.slot, writtenAt: .device(now), box: box)))
     }
 
     /// Queues the deletion of an own state value. It also replaces a version that is still waiting, and it is
@@ -410,7 +444,7 @@ public actor SyncEngine {
                     PostEventRequest(id: sealed.id, epoch: sealed.epoch, notify: notify, box: box))
                 outcome = .sent(id: item.id, seq: answer.seq)
             case .putState(let slot, let writtenAt, let box):
-                let at = try await stateTime(for: writtenAt)
+                let at = try await serverTime(of: writtenAt, in: slot)
                 _ = try await api.putState(slot, PutStateRequest(epoch: sealed.epoch, at: at, box: box))
             case .deleteState(let slot):
                 try await delete(slot)
@@ -426,13 +460,24 @@ public actor SyncEngine {
 
     /// The server keeps the value with the latest time. A device whose clock is ahead would therefore block all
     /// later values, so nothing is sent before the difference to the server is known.
-    private func stateTime(for deviceTime: Timestamp) async throws(APIError) -> Timestamp {
+    private func serverTime(
+        of writtenAt: OutboxItem.StateTime, in slot: Slot
+    ) async throws(APIError) -> Timestamp {
+        let deviceTime: Timestamp
+        switch writtenAt {
+        case .server(let time): return time
+        case .device(let time): deviceTime = time
+        }
         if !serverClock.isKnown {
             let sent = clock.now()
             let info = try await api.couple()
             serverClock.record(sent: sent, received: clock.now(), serverTime: info.now)
         }
-        lastStateTime = max(serverClock.serverTime(at: deviceTime), lastStateTime + 1)
+        var time = serverClock.serverTime(at: deviceTime)
+        // The server also remembers when a value was deleted. What was shared again while the deletion was still on
+        // its way must not look older than that.
+        if let deletedAt = deletions[slot] { time = max(time, serverClock.latestServerTime(at: deletedAt)) }
+        lastStateTime = max(time, lastStateTime + 1)
         return lastStateTime
     }
 
@@ -441,9 +486,9 @@ public actor SyncEngine {
             try await api.deleteState(slot)
         } catch {
             // Nothing to delete is as good as deleted.
-            if case .notFound = error { return }
-            throw error
+            guard case .notFound = error else { throw error }
         }
+        deletions[slot] = clock.now()
     }
 
     /// After a new pairing the server refuses the old epoch. Such an item must wait for the new key instead of
@@ -505,7 +550,10 @@ public actor SyncEngine {
                 result.isComplete = page.items.count < settings.pageLimit || last >= page.latest
                 if result.isComplete { break }
             }
-            if mode == .commit, !isRunning { await sendOnce() }
+            if mode == .commit, !isRunning {
+                await renewStoredStates()
+                await sendOnce()
+            }
             result.unsentCount = outbox.items.count
             return result
         } catch {

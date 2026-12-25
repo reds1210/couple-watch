@@ -162,6 +162,18 @@ import Testing
         #expect(throws: CoupleCryptoError.unreadableContent) { try keys.open(sealed(box)) }
     }
 
+    @Test func eventsFromPushNotifications() throws {
+        func push(_ box: String?, sender: Member = .b, epoch: Int = 1) -> PushEvent {
+            PushEvent(seq: 1, id: "id-1", sender: sender, epoch: epoch, box: box)
+        }
+        let box = try keys.seal(event, id: "id-1", from: .b)
+        #expect(try keys.open(push(box)) == event)
+        // It was too large for a push. That is no error, there is just nothing to open.
+        #expect(try keys.open(push(nil)) == nil)
+        #expect(throws: CoupleCryptoError.authenticationFailed) { try keys.open(push(box, sender: .a)) }
+        #expect(throws: CoupleCryptoError.otherEpoch(2)) { try keys.open(push(box, epoch: 2)) }
+    }
+
     @Test func deletedStateHasNoContent() throws {
         let state = SealedState(sender: .a, slot: .health, rev: 1, epoch: 1, at: 1, box: nil)
         #expect(try keys.open(state) == nil)

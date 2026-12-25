@@ -164,6 +164,26 @@ import Testing
         #expect(await world.server.requests("DELETE /v1/state/location").count == 1)
     }
 
+    @Test func sharingAgainWhileTheDeletionIsOnItsWay() async throws {
+        let world = World()
+        let a = world.engine(.a)
+        try await a.share(.mood(CurrentMood(mood: .calm, at: 1)))
+        #expect(await a.flush() == 0)
+
+        await world.server.fail("DELETE", .delayed)
+        await a.stopSharing(.mood)
+        async let unsent = a.flush()
+        await world.server.waitUntil { !$0.requests("DELETE").isEmpty }
+        // The switch is turned on again, three seconds before the server gets to know about the deletion.
+        let again = StateBody.mood(CurrentMood(mood: .happy, at: 2))
+        try await a.share(again)
+        for clock in [world.clock, world.server.clock] { clock.advance(by: .seconds(3)) }
+        await world.server.release()
+        #expect(await unsent == 0)
+        let state = try #require(await world.server.states["a-mood"])
+        #expect(try Fixture.keys().open(state) == again)
+    }
+
     @Test func nothingToDeleteIsAsGoodAsDeleted() async throws {
         let world = World()
         await world.server.fail("DELETE", .status(404, code: "not_found"))
@@ -579,6 +599,78 @@ import Testing
         #expect(await a.flush() == 0)
         #expect(await world.server.events.map(\.id) == [event])
         #expect(await world.server.states["a-mood"]?.epoch == 2)
+    }
+
+    @Test func theNewPhoneOfThePartnerCanReadWhatWasSharedBefore() async throws {
+        let world = World()
+        let newKeys = Fixture.keys(epoch: 2)
+        let profile = StateBody.profile(Profile(name: "Kiwi"))
+        let dates = StateBody.shared(SharedDates(since: CalendarDay("2024-05-20")))
+        try await world.share([.mood(CurrentMood(mood: .calm, at: 1)), dates], from: .b)
+        let a = world.engine(.a)
+        await a.start()
+        try await a.share(profile)
+        await world.server.waitUntil { $0.states.count == 3 }
+        let before = await world.server.states
+
+        // The partner pairs a new phone, which has never seen the old key.
+        await world.server.beginEpoch(2)
+        for clock in [world.clock, world.server.clock] { clock.advance(by: .seconds(60)) }
+        await a.update(keys: newKeys)
+        await world.server.waitUntil { $0.states.values.filter { $0.epoch == 2 }.count == 2 }
+        let result = try await world.engine(.b, keys: newKeys).catchUp()
+        let bodies = result.updates.compactMap { update -> StateBody? in
+            switch update {
+            case .partnerState(let state), .ownState(let state): state.body
+            default: nil
+            }
+        }
+        #expect(bodies.count == 2 && bodies.contains(profile) && bodies.contains(dates))
+        // The values are as old as they were, and the partner's own ones are left alone.
+        let after = await world.server.states
+        for key in ["a-profile", "shared"] { #expect(after[key]?.at == before[key]?.at) }
+        #expect(after["b-mood"] == before["b-mood"])
+        await a.stop()
+    }
+
+    @Test func renewingNeverReplacesSomethingNewer() async throws {
+        let world = World()
+        let store = MemorySyncStore()
+        let newKeys = Fixture.keys(epoch: 2)
+        let before = world.engine(.a, store: store)
+        try await before.share(.shared(SharedDates(since: CalendarDay("2024-05-20"))))
+        for _ in 0..<2 { _ = try await before.catchUp() }
+        #expect(await store.loadStates().count == 1)
+
+        await world.server.beginEpoch(2)
+        for clock in [world.clock, world.server.clock] { clock.advance(by: .seconds(60)) }
+        let corrected = StateBody.shared(SharedDates(since: CalendarDay("2024-05-21")))
+        try await world.share([corrected], from: .b, keys: newKeys)
+
+        let after = world.engine(.a, keys: newKeys, olderKeys: [Fixture.keys()], store: store)
+        // Looking alone sends nothing.
+        _ = try await after.catchUp(.peek)
+        #expect(await world.server.requests("PUT").count == 2)
+        #expect(await after.unsentCount == 0)
+        await after.start()
+        await world.server.waitUntil { $0.requests("PUT").count == 3 }
+        #expect(await after.flush() == 0)
+        let state = try #require(await world.server.states["shared"])
+        #expect(try newKeys.open(state) == corrected)
+        await after.stop()
+    }
+
+    @Test func aWatchThatStillHasTheOldKeyIsHelpedByThePhone() async throws {
+        let world = World()
+        let newKeys = Fixture.keys(epoch: 2)
+        await world.server.beginEpoch(2, takingOldOnes: true)
+        let phone = world.engine(.a, keys: newKeys, olderKeys: [Fixture.keys()])
+        await phone.start()
+        let mood = StateBody.mood(CurrentMood(mood: .excited, at: 5))
+        try await world.share([mood], from: .a)
+        await world.server.waitUntil { $0.states["a-mood"]?.epoch == 2 }
+        #expect(try newKeys.open(try #require(await world.server.states["a-mood"])) == mood)
+        await phone.stop()
     }
 
     @Test func aNewPhoneReadsTheOlderHistoryWithOlderKeys() async throws {
