@@ -104,7 +104,7 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 
 只有帶著上面 `code` 的 4xx 才算數。沒有 `code` 的 4xx 來自中間的代理或錯的網址，當成連線失敗，退避後重送。
 
-寫入時的 `epoch` 必須是目前這一版：比較舊回 `stale_epoch`，比較新回 `bad_request`。
+寫入時的 `epoch` 必須是目前這一版：比較舊回 `stale_epoch`，比較新回 `bad_request`。已經存進去的事件重送時照樣回原本的 `seq`，不看 `epoch`。
 
 ### 配對與裝置
 
@@ -122,6 +122,8 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 | `GET /v1/couple` | | `{member, epoch, paired, partner:{devices:[{kind,lastSeenAt}]}, now}` |
 | `DELETE /v1/couple` | | `204`，立即刪除全部資料；之後雙方都收到 `410` |
 
+`lastSeenAt` 是這個裝置最近一次**開著 App** 的時間：只算沒有 `peek` 的 `GET /v1/events` 和讀寫即時通道。上傳資料、通知擴充功能、小工具都不算，所以 App 在背景被喚醒時也要用 `peek=1`。
+
 `inviteId = {coupleId}.{16 個隨機位元組}`，讓 Worker 能找到對應的物件。`recoveryHash = base64url(SHA-256(recoverySecret))`。
 
 ### 事件（有順序、會補收）
@@ -133,7 +135,7 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 回應 `{"seq": 42}`。同一個 `id` 重送會得到相同的 `seq`。`box` 解碼後上限 64 KB。
 
 `later` 可省略，是對方安靜時段結束的時間。發送端從對方的 `profile` 算出來；伺服器看不到安靜時段，只看得到這個時間。
-- 在那之前不推播，但對方打開 App 還是會立刻收到。
+- 在那之前不送通知，但對方打開 App 還是會立刻收到；更新小工具的靜默推播照常送。
 - 時間到了還沒有回條的，合併成一則通知（第 6 節「早上的通知」）。
 - `urgent` 與 `silent` 不理會它；已經過去的時間等於沒有；超過 24 小時以後的回 `400`。
 
@@ -153,7 +155,7 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
   "latest": 43, "stateRev": 17, "now": 1798214577200 }
 ```
 - 沒有新項目時最多等 `wait` 秒（上限 25）；有新事件**或** `stateRev` 改變就立刻回應。
-- 帶 `stateRev=17` 查詢參數時，伺服器用它判斷狀態是否有變。
+- 帶 `stateRev=17` 查詢參數時，伺服器用它判斷狀態是否有變。對方改 `settings` 時，你看到的 `stateRev` 不會動，所以看不出對方剛改過分享設定。
 - 帶著 `after=N` 來輪詢，代表這個裝置已收到 N 以前的全部事件。伺服器對每個事件只在對方**第一次**收到時產生一筆 `receipt`。
 - 帶 `peek=1` 只看不確認：不產生 `receipt`、不等待，也不會打斷同一個裝置正在進行的長輪詢。通知擴充功能與小工具一律用它，例如 `after={seq-1}&limit=1&peek=1` 取回單一事件。
 - `items` 包含自己送出的事件，以及兩個人的 `receipt`。
@@ -168,15 +170,15 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 |---|---|
 | `PUT /v1/state/{slot}` | `{epoch, at, settings?, box}` → `{rev}`；`at` 比現有的舊就忽略，回現有 `rev` |
 | `GET /v1/state?since={rev}` | `{rev, slots:[{sender, slot, rev, epoch, at, box, deleted?}]}`，包含兩人的，但對方的 `settings` 不會出現 |
-| `DELETE /v1/state/{slot}?at={ms}` | 只能刪自己的，立即生效；`at` 必填，比現有的舊就忽略 |
+| `DELETE /v1/state/{slot}?at={ms}` | → `200 {rev}`；只能刪自己的，立即生效；`at` 必填，比現有的舊就忽略 |
 
 `slot`：`profile`、`settings`、`health`、`trend`、`location`、`mood`、`cycle`、`shared`。`box` 解碼後上限 64 KB。
 
 `at` 比伺服器時間快超過 1 分鐘時，會被拉回到 1 分鐘後，避免時鐘不準的裝置把後面的值全部擋掉。
 
-**分享開關由伺服器把關。** `health`、`trend`、`location`、`cycle` 的 `PUT` 必須帶 `settings`：這份內容是依哪一版分享設定算出來的，填那一版 `settings` 的 `at`。伺服器上的設定比較新，或根本還沒有設定時，回 `409 stale_settings`。所以手機關掉一項之後，手錶不能再照舊的設定把它傳出去；沒有做過設定的人什麼都傳不出去。
+**分享開關由伺服器把關。** `health`、`trend`、`location`、`cycle` 的 `PUT` 必須帶 `settings`：這份內容是依哪一版分享設定算出來的，填那一版 `settings` 在伺服器上的 `at`（可能被上面那條規則拉回過，所以寫入後要讀回來）。伺服器上的設定比較新，或根本還沒有設定時，回 `409 stale_settings`。所以手機關掉一項之後，手錶不能再照舊的設定把它傳出去；沒有做過設定的人什麼都傳不出去。
 
-關掉一項的順序：先 `PUT settings`，再用新設定重傳 `health` 與 `trend`，或 `DELETE` 整個 `location`、`cycle`。
+關掉一項的順序：先 `PUT settings`，再 `GET /v1/state` 讀回伺服器上的值，把 `health` 與 `trend` 去掉那一項後重傳，或 `DELETE` 整個 `location`、`cycle`。重傳與刪除的 `at` 用**讀回來那一份的 `at` 加 1**，不用自己的時鐘：另一支裝置的時鐘可能比較快，用自己的時間會被當成舊資料忽略，對方就會繼續看到已經關掉的項目。
 
 ### 檔案
 
@@ -208,6 +210,8 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 2. 推對方**手機**。手機鎖著時系統會轉到手錶。
 3. 5 秒內沒有回條，再推對方手錶，`apns-collapse-id` 相同。
 
+`apns-collapse-id` 一律是事件的 `id`。系統把它當成通知的 `request.identifier`，所以在 App 裡看過的事件，可以用 `removeDeliveredNotifications(withIdentifiers:)` 收掉通知。
+
 不要一開始就推手錶：系統會先等手機最多約 13 秒，反而更慢。路徑要能用設定切換，因為真機探針可能推翻這個順序。
 
 通知內容（伺服器只放通用文字，擴充功能解密後改寫）：
@@ -218,7 +222,7 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 ```
 整包超過 4096 位元組時省略 `b`，由擴充功能用 `GET /v1/events` 加 `peek=1` 取回。擴充功能解密後依內容改寫文字與 `category`，再用 `POST /v1/receipts` 回報收到。
 
-**早上的通知**：`later` 到了，把同一位收件人已到期、還沒有回條的事件合併成一則，照觸碰路徑送出。`category` 是 `MORNING`，`title-loc-key` 是 `push.morning.title`，`loc-key` 是 `push.morning.body`，`loc-args` 是 `["次數"]`；`e` 是其中最新的一筆，另外加上 `"c": 次數`。擴充功能取回這一晚的事件後，一次回報全部。都有回條了就不送。
+**早上的通知**：`later` 到了，把同一位收件人已到期、還沒有回條的事件（包含更早幾晚的）合併成一則，照觸碰路徑送出。`category` 是 `MORNING`，`title-loc-key` 是 `push.morning.title`，`loc-key` 是 `push.morning.body`，`loc-args` 是 `["次數"]`；`e` 是其中最新的一筆，另外加上 `"c": 次數`。擴充功能取回這一晚的事件後，一次回報全部。都有回條了就不送。
 
 **收件人自己也要把關**：對方手上的 `profile` 可能是舊的，所以擴充功能在自己的安靜時段收到 `touch`、`message` 時，要改成 `interruptionLevel = .passive` 而且沒有聲音。`urgent` 不受安靜時段影響。
 
