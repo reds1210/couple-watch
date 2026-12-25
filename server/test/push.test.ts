@@ -43,6 +43,8 @@ function setRoute(device: Device, route: TouchRoute): Promise<void> {
 
 const planned = (device: Device) => sql<{ target: string; run_at: number }>(device, "SELECT target, run_at FROM fallbacks");
 
+const nextAlarm = (device: Device) => runInDurableObject(stubOf(device), (_, state) => state.storage.getAlarm());
+
 /** Time for pushes that must not happen to show up anyway. */
 const settle = () => sleep(150);
 
@@ -426,7 +428,7 @@ describe("quiet hours", () => {
     await a.send("touch", { id, later, box: "AAAA" });
     await evictDurableObject(stubOf(a));
     await a.send("touch", { id, later, box: "AAAA" });
-    expect(await runInDurableObject(stubOf(a), (_, state) => state.storage.getAlarm())).toBe(later);
+    expect(await nextAlarm(a)).toBe(later);
     await evictDurableObject(stubOf(a));
     await passTime(a, 8 * HOUR + 1);
     expect(summary()).toEqual([morning(PHONE.alert, id, 1)]);
@@ -438,6 +440,19 @@ describe("quiet hours", () => {
     await a.send("touch", { id, later, box: "AAAA" });
     await passTime(a, 60_000);
     expect(apns.received).toHaveLength(2);
+  });
+
+  it("are not forgotten when the alarm goes off for something else before", async () => {
+    const { a } = await pairWithPushes();
+    const later = Date.now() + 8 * HOUR;
+    const { id } = await a.send("touch", { later });
+    await a.send("touch"); // to the phone at once, and to the watch after 5 s
+    await passTime(a, LIMITS.phoneReceiptMs + 1);
+    expect(apns.alerted).toEqual([PHONE.alert, WATCH.alert]);
+    expect(await nextAlarm(a)).toBe(later);
+    apns.received = [];
+    await passTime(a, 8 * HOUR);
+    expect(summary()).toEqual([morning(PHONE.alert, id, 1)]);
   });
 
   it("do not hold back urgent events, and never announce silent ones", async () => {
