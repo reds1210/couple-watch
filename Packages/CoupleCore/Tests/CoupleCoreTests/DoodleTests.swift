@@ -79,11 +79,12 @@ private func stroke(_ points: [(Int, Int, Milliseconds)], color: Doodle.Color = 
 
     @Test func aPauseInsideALineSurvives() {
         // Half the way, wait for a second, then the other half.
-        let points =
-            (0...50).map { ($0 * 10, 500, Milliseconds($0) * 16) }
-            + (0...50).map { (500 + $0 * 10, 500, 1_800 + Milliseconds($0) * 16) }
+        var points: [(Int, Int, Milliseconds)] = []
+        for step in 0...50 { points.append((step * 10, 500, Milliseconds(step) * 16)) }
+        for step in 0...50 { points.append((500 + step * 10, 500, 1_800 + Milliseconds(step) * 16)) }
         let result = Doodle(aspectRatio: 1_000, strokes: [stroke(points)]).simplified()
-        #expect(result.strokes[0].points.map(\.time) == [0, 800, 1_800, 2_600])
+        let times = result.strokes[0].points.map { $0.time }
+        #expect(times == [0, 800, 1_800, 2_600])
     }
 
     @Test func simplificationIsInvisible() {

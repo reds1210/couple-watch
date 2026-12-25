@@ -46,110 +46,115 @@ import Testing
 
     @Test func invitations() async throws {
         let id = Fixture.inviteId
-        var result = try await request(answer: .ok(#"{"inviteId":"\#(id)","expiresAt":9}"#)) {
-            _ = try await $0.createInvite(replacing: .b)
+        let create = try await request(answer: .ok(#"{"inviteId":"\#(id)","expiresAt":9}"#)) {
+            try await $0.createInvite(replacing: .b)
         }
-        #expect(result.request.line == "POST /v1/invites")
-        #expect(result.request.bodyText == #"{"replace":"b"}"#)
-        #expect(result.request.headers["Authorization"] == Fixture.token(.a).authorizationHeader)
+        #expect(create.request.line == "POST /v1/invites")
+        #expect(create.request.bodyText == #"{"replace":"b"}"#)
+        #expect(create.request.headers["Authorization"] == Fixture.token(.a).authorizationHeader)
+        #expect(create.answer == Invite(inviteId: id, expiresAt: 9))
 
-        result = try await request(
-            answer: .ok(
-                #"{"coupleId":"c","member":"b","deviceId":"d","token":"\#(Fixture.token(.b).text)","epoch":1}"#),
-            token: nil
-        ) {
-            _ = try await $0.claimInvite(id: id, sealed: "sealed", recoverySecret: RecoverySecret())
+        let registration =
+            #"{"coupleId":"c","member":"b","deviceId":"d","token":"\#(Fixture.token(.b).text)","epoch":2}"#
+        let claim = try await request(answer: .ok(registration), token: nil) {
+            try await $0.claimInvite(id: id, sealed: "sealed", recoverySecret: RecoverySecret())
         }
-        #expect(result.request.line == "POST /v1/invites/claim")
-        #expect(result.request.headers["Authorization"] == nil)
+        #expect(claim.request.line == "POST /v1/invites/claim")
+        #expect(claim.request.headers["Authorization"] == nil)
+        #expect(claim.answer.epoch == 2)
 
-        result = try await request(answer: .ok(#"{"status":"open"}"#)) {
-            #expect(try await $0.inviteProgress(id: id).status == .open)
+        let progress = try await request(answer: .ok(#"{"status":"open"}"#)) { try await $0.inviteProgress(id: id) }
+        #expect(progress.request.line == "GET /v1/invites/\(id)?wait=20")
+        #expect(progress.request.timeout == 35)
+        #expect(progress.answer.status == .open)
+
+        let confirm = try await request(answer: .ok(#"{"status":"confirmed","epoch":2}"#)) {
+            try await $0.confirmInvite(id: id)
         }
-        #expect(result.request.line == "GET /v1/invites/\(id)?wait=20")
-        #expect(result.request.timeout == 35)
+        #expect(confirm.request.line == "POST /v1/invites/confirm")
+        #expect(confirm.request.bodyText == #"{"inviteId":"\#(id)"}"#)
+        #expect(confirm.answer.epoch == 2)
 
-        result = try await request(answer: .ok(#"{"status":"confirmed","epoch":2}"#)) {
-            #expect(try await $0.confirmInvite(id: id).epoch == 2)
-        }
-        #expect(result.request.line == "POST /v1/invites/confirm")
-        #expect(result.request.bodyText == #"{"inviteId":"\#(id)"}"#)
-
-        result = try await request(answer: .ok(#"{"status":"cancelled"}"#)) { try await $0.cancelInvite(id: id) }
-        #expect(result.request.line == "POST /v1/invites/cancel")
+        let cancel = try await request(answer: .ok(#"{"status":"cancelled"}"#)) { try await $0.cancelInvite(id: id) }
+        #expect(cancel.request.line == "POST /v1/invites/cancel")
     }
 
     @Test func devices() async throws {
         let watch = Fixture.token(.a, .watch)
         let body = #"{"deviceId":"d","token":"\#(watch.text)","epoch":3}"#
-        var result = try await request(answer: .ok(body)) { #expect(try await $0.addWatch().token == watch) }
-        #expect(result.request.line == "POST /v1/devices")
-        #expect(result.request.bodyText == #"{"kind":"watch"}"#)
+        let add = try await request(answer: .ok(body)) { try await $0.addWatch() }
+        #expect(add.request.line == "POST /v1/devices")
+        #expect(add.request.bodyText == #"{"kind":"watch"}"#)
+        #expect(add.answer.token == watch)
 
         let secret = RecoverySecret()
-        result = try await request(answer: .ok(body), token: nil) {
-            #expect(try await $0.recover(coupleId: "c", member: .b, recoverySecret: secret).epoch == 3)
+        let recover = try await request(answer: .ok(body), token: nil) {
+            try await $0.recover(coupleId: "c", member: .b, recoverySecret: secret)
         }
-        #expect(result.request.line == "POST /v1/recover")
+        #expect(recover.request.line == "POST /v1/recover")
         #expect(
-            result.request.bodyText
+            recover.request.bodyText
                 == #"{"coupleId":"c","device":{"kind":"phone"},"member":"b","recoverySecret":"\#(secret.text)"}"#)
+        #expect(recover.answer.epoch == 3)
 
-        result = try await request(answer: .init(status: 204, body: "")) {
+        let push = try await request(answer: .init(status: 204, body: "")) {
             try await $0.updatePush(PushRegistration(alert: .set(Data([1])), environment: .production))
         }
-        #expect(result.request.line == "PUT /v1/devices/me/push")
-        #expect(result.request.bodyText == #"{"alert":"01","environment":"production"}"#)
+        #expect(push.request.line == "PUT /v1/devices/me/push")
+        #expect(push.request.bodyText == #"{"alert":"01","environment":"production"}"#)
 
-        result = try await request(answer: .init(status: 204, body: "")) { try await $0.deleteCouple() }
-        #expect(result.request.line == "DELETE /v1/couple")
-        #expect(result.request.body == nil)
+        let delete = try await request(answer: .init(status: 204, body: "")) { try await $0.deleteCouple() }
+        #expect(delete.request.line == "DELETE /v1/couple")
+        #expect(delete.request.body == nil)
     }
 
     @Test func events() async throws {
         let page = #"{"items":[],"latest":41,"stateRev":17,"now":5}"#
-        var result = try await request(answer: .ok(page)) {
-            #expect(try await $0.events(after: 41, wait: 25, stateRev: 17).latest == 41)
-        }
-        #expect(result.request.line == "GET /v1/events?after=41&limit=50&stateRev=17&wait=25")
+        let long = try await request(answer: .ok(page)) { try await $0.events(after: 41, wait: 25, stateRev: 17) }
+        #expect(long.request.line == "GET /v1/events?after=41&limit=50&stateRev=17&wait=25")
         // The server may stay silent for the whole wait.
-        #expect(result.request.timeout == 40)
+        #expect(long.request.timeout == 40)
+        #expect(long.answer.latest == 41)
 
-        result = try await request(answer: .ok(page)) { _ = try await $0.events(after: 0) }
-        #expect(result.request.line == "GET /v1/events?after=0&limit=50&wait=0")
+        let quick = try await request(answer: .ok(page)) { try await $0.events(after: 0) }
+        #expect(quick.request.line == "GET /v1/events?after=0&limit=50&wait=0")
+        #expect(quick.request.timeout == 15)
 
-        result = try await request(answer: .ok(#"{"seq":42}"#)) {
-            let event = PostEventRequest(id: "i", epoch: 1, notify: .urgent, box: "b")
-            #expect(try await $0.postEvent(event).seq == 42)
+        let post = try await request(answer: .ok(#"{"seq":42}"#)) {
+            try await $0.postEvent(PostEventRequest(id: "i", epoch: 1, notify: .urgent, box: "b"))
         }
-        #expect(result.request.line == "POST /v1/events")
+        #expect(post.request.line == "POST /v1/events")
+        #expect(post.answer.seq == 42)
 
-        result = try await request(answer: .init(status: 204, body: "")) { try await $0.postReceipts(ids: ["x"]) }
-        #expect(result.request.line == "POST /v1/receipts")
+        let receipts = try await request(answer: .init(status: 204, body: "")) {
+            try await $0.postReceipts(ids: ["x"])
+        }
+        #expect(receipts.request.line == "POST /v1/receipts")
     }
 
     @Test func stateLiveAndLocation() async throws {
-        var result = try await request(answer: .ok(#"{"rev":3}"#)) {
-            #expect(try await $0.putState(.mood, PutStateRequest(epoch: 1, at: 5, box: "b")).rev == 3)
+        let put = try await request(answer: .ok(#"{"rev":3}"#)) {
+            try await $0.putState(.mood, PutStateRequest(epoch: 1, at: 5, box: "b"))
         }
-        #expect(result.request.line == "PUT /v1/state/mood")
-        result = try await request(answer: .ok(#"{"rev":3,"slots":[]}"#)) { _ = try await $0.state(since: 2) }
-        #expect(result.request.line == "GET /v1/state?since=2")
-        result = try await request(answer: .init(status: 204, body: "")) { try await $0.deleteState(.location) }
-        #expect(result.request.line == "DELETE /v1/state/location")
+        #expect(put.request.line == "PUT /v1/state/mood")
+        #expect(put.answer.rev == 3)
+        let get = try await request(answer: .ok(#"{"rev":3,"slots":[]}"#)) { try await $0.state(since: 2) }
+        #expect(get.request.line == "GET /v1/state?since=2")
+        let delete = try await request(answer: .init(status: 204, body: "")) { try await $0.deleteState(.location) }
+        #expect(delete.request.line == "DELETE /v1/state/location")
 
-        result = try await request(answer: .init(status: 204, body: "")) {
+        let send = try await request(answer: .init(status: 204, body: "")) {
             try await $0.postLive(session: "s", PostLiveRequest(n: 1, epoch: 1, box: "b"))
         }
-        #expect(result.request.line == "POST /v1/live/s")
-        result = try await request(answer: .ok(#"{"items":[],"cursor":4,"now":1}"#)) {
-            _ = try await $0.live(session: "s", after: 4)
+        #expect(send.request.line == "POST /v1/live/s")
+        let receive = try await request(answer: .ok(#"{"items":[],"cursor":4,"now":1}"#)) {
+            try await $0.live(session: "s", after: 4)
         }
-        #expect(result.request.line == "GET /v1/live/s?after=4&wait=20")
+        #expect(receive.request.line == "GET /v1/live/s?after=4&wait=20")
 
-        result = try await request(answer: .init(status: 202)) { try await $0.requestLocation() }
-        #expect(result.request.line == "POST /v1/location/request")
-        #expect(result.request.body == nil)
+        let locate = try await request(answer: .init(status: 202)) { try await $0.requestLocation() }
+        #expect(locate.request.line == "POST /v1/location/request")
+        #expect(locate.request.body == nil)
     }
 
     @Test func files() async throws {
