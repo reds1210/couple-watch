@@ -65,7 +65,8 @@ import Testing
         #expect(recorder.pattern?.offsets == [0, 300])
         #expect(!recorder.isFull(at: 16_000))
         #expect(recorder.isFull(at: 16_001))
-        #expect(!recorder.tap(at: 16_001))
+        let isTaken = recorder.tap(at: 16_001)
+        #expect(!isTaken)
         #expect(recorder.count == 2)
         recorder.reset()
         #expect(recorder.pattern == nil)
@@ -80,6 +81,15 @@ import Testing
 }
 
 @Suite struct BeatSchedulerTests {
+    /// Mutating methods cannot be called inside of `#expect`.
+    private func expectBeat(
+        _ isDue: Bool, _ scheduler: inout BeatScheduler, at time: Milliseconds,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let isTaken = scheduler.takeBeat(at: time)
+        #expect(isTaken == isDue, sourceLocation: sourceLocation)
+    }
+
     /// Plays until `end` and returns the times of the beats.
     private func beats(
         _ scheduler: inout BeatScheduler, until end: Milliseconds, delay: Milliseconds = 0
@@ -91,32 +101,41 @@ import Testing
         return result
     }
 
+    private func expectBeats(
+        _ expected: [Milliseconds], _ scheduler: inout BeatScheduler, until end: Milliseconds,
+        delay: Milliseconds = 0, sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let result = beats(&scheduler, until: end, delay: delay)
+        #expect(result == expected, sourceLocation: sourceLocation)
+    }
+
     @Test func steadyRate() {
         var scheduler = BeatScheduler()
         scheduler.setRate(60, at: 0)
         #expect(scheduler.nextBeat == nil)
         scheduler.press(at: 5_000)
-        #expect(beats(&scheduler, until: 9_000) == [5_000, 6_000, 7_000, 8_000])
+        expectBeats([5_000, 6_000, 7_000, 8_000], &scheduler, until: 9_000)
         scheduler.release()
         #expect(scheduler.nextBeat == nil)
-        #expect(!scheduler.takeBeat(at: 9_000))
+        expectBeat(false, &scheduler, at: 9_000)
     }
 
     @Test func roundingDoesNotAddUp() {
         var scheduler = BeatScheduler()
         scheduler.setRate(72, at: 0)
         scheduler.press(at: 0)
-        #expect(beats(&scheduler, until: 600_000).count == 720)
+        let count = beats(&scheduler, until: 600_000).count
+        #expect(count == 720)
     }
 
     @Test func aNewRateKeepsTheProgressOfTheBeat() {
         var scheduler = BeatScheduler()
         scheduler.setRate(60, at: 0)
         scheduler.press(at: 0)
-        #expect(scheduler.takeBeat(at: 0))
+        expectBeat(true, &scheduler, at: 0)
         // Half of the beat has passed. The other half takes 250 ms at the double rate.
         scheduler.setRate(120, at: 500)
-        #expect(beats(&scheduler, until: 1_500) == [750, 1_250])
+        expectBeats([750, 1_250], &scheduler, until: 1_500)
         // Many small changes do not move the next beat by themselves.
         for time in 1_250..<1_600 { scheduler.setRate(120, at: Milliseconds(time)) }
         #expect(scheduler.nextBeat == 1_750)
@@ -164,12 +183,12 @@ import Testing
         var scheduler = BeatScheduler()
         scheduler.setRate(60, at: 0)
         scheduler.press(at: 0)
-        #expect(scheduler.takeBeat(at: 0))
+        expectBeat(true, &scheduler, at: 0)
         scheduler.release()
         scheduler.press(at: 20)
         #expect(scheduler.nextBeat == 100)
         // Pressing while pressed does not restart the rhythm.
-        #expect(scheduler.takeBeat(at: 100))
+        expectBeat(true, &scheduler, at: 100)
         scheduler.press(at: 200)
         #expect(scheduler.nextBeat == 1_100)
     }
@@ -178,17 +197,17 @@ import Testing
         var scheduler = BeatScheduler()
         scheduler.setRate(60, at: 0)
         scheduler.press(at: 0)
-        #expect(beats(&scheduler, until: 4_000, delay: 60) == [0, 1_000, 2_000, 3_000])
-        #expect(!scheduler.takeBeat(at: 3_999))
+        expectBeats([0, 1_000, 2_000, 3_000], &scheduler, until: 4_000, delay: 60)
+        expectBeat(false, &scheduler, at: 3_999)
     }
 
     @Test func aLongDelayDoesNotCauseABurst() {
         var scheduler = BeatScheduler()
         scheduler.setRate(60, at: 0)
         scheduler.press(at: 0)
-        #expect(scheduler.takeBeat(at: 0))
-        #expect(scheduler.takeBeat(at: 30_700))
-        #expect(!scheduler.takeBeat(at: 30_701))
+        expectBeat(true, &scheduler, at: 0)
+        expectBeat(true, &scheduler, at: 30_700)
+        expectBeat(false, &scheduler, at: 30_701)
         #expect(scheduler.nextBeat == 31_700)
     }
 

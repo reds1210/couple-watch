@@ -67,7 +67,10 @@ public struct BeatScheduler: Sendable, Hashable {
 
     /// When the next beat is due. It is in the past when the caller is late.
     /// nil while nothing is pressed or no rate is known.
-    public var nextBeat: Milliseconds? { due.map { Milliseconds($0.rounded(.up)) } }
+    public var nextBeat: Milliseconds? {
+        // The tolerance keeps tiny errors of floating-point numbers from adding a whole millisecond.
+        due.map { Milliseconds(($0 - 0.001).rounded(.up)) }
+    }
 
     private var due: Double? {
         guard isPressed, let interval else { return nil }
