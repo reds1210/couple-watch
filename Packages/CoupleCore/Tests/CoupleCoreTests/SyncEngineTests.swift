@@ -104,14 +104,15 @@ import Testing
         await a.stop()
     }
 
-    @Test func unknownTypesCannotBeSent() async throws {
+    @Test func whatCannotBeEncryptedIsNotQueued() async throws {
         let engine = World().engine(.a)
         await #expect(throws: SendError.unusable(.unreadableContent)) {
             try await engine.send(.unknown(type: "card"))
         }
-        await #expect(throws: SendError.unusable(.tooLarge)) {
-            try await engine.send(.note(String(repeating: "x", count: 70_000)))
-        }
+        // A drawing that nobody has simplified.
+        let points = (0..<10_000).map { Doodle.Point(x: 500, y: 500, time: Milliseconds($0)) }
+        let drawing = Doodle(aspectRatio: 1_000, strokes: [.init(color: .red, width: 6, points: points)])
+        await #expect(throws: SendError.unusable(.tooLarge)) { try await engine.send(.doodle(drawing)) }
         #expect(await engine.unsentCount == 0)
     }
 
