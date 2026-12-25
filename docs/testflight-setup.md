@@ -1,6 +1,6 @@
 # TestFlight 設定步驟
 
-這份文件給 Apple 開發者帳號的擁有者看。做完一次之後，每次要發測試版，只要在 GitHub 按一下「Run workflow」。
+這份文件給 Apple 開發者帳號的擁有者看。做完一次之後，每次要發測試版，只要在 GitHub 按「Run workflow」並核准。
 
 目前驗證到哪裡：流程照 Apple 的文件寫成，用自簽憑證和模擬的 API 在 GitHub 上演練過憑證匯入、描述檔設定與封存。向 Apple 申請憑證、真正的簽署和上傳，要等有帳號才能驗證。
 
@@ -53,7 +53,8 @@ node scripts/signing/appstoreconnect.mjs certificate ~/couple-signing
 
 1. Repo → Settings → Environments → New environment，名稱 `testflight`。
 2. 在 Deployment branches and tags 選 Selected branches，只允許 `main`，這樣其他分支的程式讀不到這些祕密。
-3. 加入七個 Environment secrets：
+3. 勾選 Required reviewers，加入你自己，不要勾 Prevent self-review。這樣每次發佈都要你按下核准才會開始。
+4. 加入七個 Environment secrets：
 
 ```bash
 gh secret set APP_BUNDLE_ID --env testflight --body "com.example.couple"
@@ -83,7 +84,7 @@ Team ID 在 <https://developer.apple.com/account> 的 Membership details。設�
 
 ## 7. 發佈測試版
 
-1. GitHub → Actions → testflight → Run workflow。
+1. GitHub → Actions → testflight → Run workflow，然後在同一頁按 Review deployments 核准。
 2. 成功後等幾分鐘，App Store Connect → Apps → TestFlight 會出現新的版本。
 3. **出口合規**：App Store Connect 會問 App 有沒有使用加密。這個 App 用 AES-GCM 與 HPKE 做端對端加密，這是你要自己對美國法規做的聲明，所以專案沒有替你填。確定答案之後，可以把 `ITSAppUsesNonExemptEncryption` 加進 `project.yml`，以後就不會每次都問。
 4. **測試人員**：在 Users and Access 把兩個人都加成 App Store Connect 使用者，再放進 TestFlight 的 Internal Testing 群組。內部測試不用等 Apple 審查。
