@@ -1,5 +1,7 @@
 # 專案規則
 
+**先讀 `docs/handover.md`**：目前進度、主人決定的事、還沒有答案的問題。狀況改變時要一起更新它。
+
 **這個 repo 是公開的。** 任何人都看得到每一次 commit。
 - 不放金鑰、憑證、token、Team ID、測試人員 email。金鑰只放 GitHub Secrets 與 Cloudflare Secrets。
 - 不寫真實姓名、暱稱、地點、裝置序號，也不放真實健康資料。測試只用假資料。
