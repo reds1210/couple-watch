@@ -6,7 +6,7 @@ struct PollingProbeView: View {
     let settings: ProbeNetworkSettings
 
     var body: some View {
-        List {
+        ProbeList {
             Section {
                 if settings.url(for: settings.pollPath) == nil {
                     Text(.Probe.baseURLMissing).foregroundStyle(.secondary)
@@ -54,7 +54,7 @@ struct WakeProbeView: View {
     let wakes: WakeProbe
 
     var body: some View {
-        List {
+        ProbeList {
             Section {
                 Toggle(isOn: isActive) { Text(.Probe.recordOneDay) }
                 if wakes.isActive, let end = wakes.activeUntil {
@@ -93,7 +93,7 @@ struct InventoryProbeView: View {
     let inventory: InventoryProbe
 
     var body: some View {
-        List {
+        ProbeList {
             Section {
                 Button {
                     Task { await inventory.read() }
@@ -167,7 +167,7 @@ struct WatchPushProbeView: View {
     let push: PushProbe
 
     var body: some View {
-        List {
+        ProbeList {
             Section {
                 PushPermissionRow(push: push)
             }

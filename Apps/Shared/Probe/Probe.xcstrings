@@ -109,18 +109,6 @@
         }
       }
     },
-    "beatsPerMinute" : {
-      "comment" : "Speed of the beat",
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "每分鐘 %(value)@ 下"
-          }
-        }
-      }
-    },
     "checkLocationPush" : {
       "comment" : "Button",
       "extractionState" : "manual",

@@ -100,18 +100,19 @@ struct TouchCardView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(.Widgets.partnerName)
                     .font(.headline)
+                    .lineLimit(1)
                     .widgetAccentable()
-                if let lastTouch {
-                    Text(.Widgets.lastTouch(time: lastTouch.clockText))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text(.Widgets.noTouchYet)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                Group {
+                    if let lastTouch {
+                        Text(.Widgets.lastTouch(time: lastTouch.clockText))
+                    } else {
+                        Text(.Widgets.noTouchYet)
+                    }
                 }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
             }
-            .lineLimit(1)
             .minimumScaleFactor(0.8)
             Spacer(minLength: 0)
             Button(intent: SendTouchIntent()) {

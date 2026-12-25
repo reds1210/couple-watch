@@ -6,7 +6,7 @@ struct WatchProbeView: View {
     let probe: WatchProbe
 
     var body: some View {
-        List {
+        ProbeList {
             Section {
                 NavigationLink {
                     HeartRateProbeView(heart: probe.heart)

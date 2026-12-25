@@ -53,15 +53,13 @@ struct ProbeLogView: View {
         .task(id: reloadTrigger) { reload() }
         #if os(iOS)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
                 Button(role: .destructive) {
                     asksToClear = true
                 } label: {
                     Label(.Probe.clearLog, systemImage: "trash")
                 }
                 .disabled(text.isEmpty)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: fileURL)
                     .disabled(text.isEmpty)
             }

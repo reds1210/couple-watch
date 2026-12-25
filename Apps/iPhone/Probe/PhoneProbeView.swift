@@ -176,6 +176,7 @@ struct LockedHealthView: View {
                     HStack {
                         Image(systemName: reading.isUnlocked ? "lock.open" : "lock.fill")
                             .foregroundStyle(.secondary)
+                            .frame(width: 20)
                             .accessibilityLabel(Text(reading.isUnlocked ? .Probe.unlocked : .Probe.locked))
                         Text(reading.date, format: .dateTime.hour().minute().second())
                             .monospacedDigit()

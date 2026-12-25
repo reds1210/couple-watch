@@ -223,6 +223,7 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: $(APP_BUNDLE_ID)
         WKRunsIndependentlyOfCompanionApp: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown]
         # Only one kind of extended runtime session is allowed per app.
         WKBackgroundModes: [workout-processing, mindfulness]
         # remote-notification is a UIBackgroundModes value on watchOS too. Apple's article "Running workout

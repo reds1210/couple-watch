@@ -35,6 +35,7 @@ private struct WatchDemoView: View {
                 case "probe": WatchProbeView(probe: probe)
                 case "probe-heart": HeartRateProbeView(heart: probe.heart)
                 case "probe-haptics": HapticProbeView(haptics: probe.haptics)
+                case "probe-haptic-types": SingleHapticsView(haptics: probe.haptics)
                 case "probe-network": PollingProbeView(polling: probe.polling, settings: probe.link.networkSettings)
                 case "probe-wakes": WakeProbeView(wakes: probe.wakes)
                 case "probe-health": InventoryProbeView(inventory: probe.inventory)

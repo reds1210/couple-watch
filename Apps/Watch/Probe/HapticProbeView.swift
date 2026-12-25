@@ -4,11 +4,17 @@ struct HapticProbeView: View {
     @Bindable var haptics: HapticProbe
 
     var body: some View {
-        List {
+        ProbeList {
             Section(.Probe.beatSection) {
                 Stepper(value: $haptics.bpm, in: HapticProbe.bpmRange, step: 4) {
-                    Text(.Probe.beatsPerMinute(value: Int(haptics.bpm).formatted()))
-                        .monospacedDigit()
+                    // The space between the two buttons is narrow.
+                    VStack(spacing: 0) {
+                        Text(Int(haptics.bpm), format: .number)
+                            .font(.title2.monospacedDigit())
+                        Text(.Widgets.beatsPerMinute)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Picker(selection: $haptics.beatType) {
                     ForEach(HapticProbe.types.indices, id: \.self) { index in
@@ -32,21 +38,19 @@ struct HapticProbeView: View {
             Section(.Probe.sessionSection) {
                 Toggle(isOn: workout) { Text(.Probe.workoutSession) }
                     .disabled(haptics.heart.phase != .idle && haptics.heart.phase != .running)
+                if haptics.heart.phase == .deciding {
+                    WorkoutDecisionButtons(heart: haptics.heart)
+                }
                 Toggle(isOn: mindfulness) { Text(.Probe.mindfulnessSession) }
             }
             Section(.Probe.verdictSection) {
                 Button { haptics.recordVerdict(felt: true) } label: { Text(.Probe.verdictFelt) }
                 Button { haptics.recordVerdict(felt: false) } label: { Text(.Probe.verdictNotFelt) }
             }
-            Section(.Probe.singleHapticSection) {
-                ForEach(HapticProbe.types.indices, id: \.self) { index in
-                    Button {
-                        haptics.play(index)
-                    } label: {
-                        Text(verbatim: HapticProbe.types[index].name)
-                            .font(.footnote)
-                    }
-                }
+            NavigationLink {
+                SingleHapticsView(haptics: haptics)
+            } label: {
+                Text(.Probe.singleHapticSection)
             }
         }
         .navigationTitle(Text(.Probe.hapticsTitle))
@@ -70,5 +74,24 @@ struct HapticProbeView: View {
         } set: { _ in
             haptics.mindfulness.toggle()
         }
+    }
+}
+
+/// Every haptic the watch knows, to feel them one by one.
+struct SingleHapticsView: View {
+    let haptics: HapticProbe
+
+    var body: some View {
+        ProbeList {
+            ForEach(HapticProbe.types.indices, id: \.self) { index in
+                Button {
+                    haptics.play(index)
+                } label: {
+                    Text(verbatim: HapticProbe.types[index].name)
+                        .font(.footnote)
+                }
+            }
+        }
+        .navigationTitle(Text(.Probe.singleHapticSection))
     }
 }

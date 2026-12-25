@@ -5,7 +5,7 @@ struct HeartRateProbeView: View {
     @Bindable var heart: HeartRateProbe
 
     var body: some View {
-        List {
+        ProbeList {
             switch heart.phase {
             case .idle:
                 Picker(selection: $heart.activity) {
@@ -28,16 +28,7 @@ struct HeartRateProbeView: View {
                 }
             case .deciding:
                 HeartRateResults(heart: heart)
-                Button {
-                    Task { await heart.finish(saving: true) }
-                } label: {
-                    Text(.Probe.saveWorkout)
-                }
-                Button(role: .destructive) {
-                    Task { await heart.finish(saving: false) }
-                } label: {
-                    Text(.Probe.discardWorkout)
-                }
+                WorkoutDecisionButtons(heart: heart)
             case .finishing:
                 HStack {
                     ProgressView().frame(width: 24)
@@ -46,6 +37,24 @@ struct HeartRateProbeView: View {
             }
         }
         .navigationTitle(Text(.Probe.heartRateTitle))
+    }
+}
+
+/// What to do with the workout that has just been stopped.
+struct WorkoutDecisionButtons: View {
+    let heart: HeartRateProbe
+
+    var body: some View {
+        Button {
+            Task { await heart.finish(saving: true) }
+        } label: {
+            Text(.Probe.saveWorkout)
+        }
+        Button(role: .destructive) {
+            Task { await heart.finish(saving: false) }
+        } label: {
+            Text(.Probe.discardWorkout)
+        }
     }
 }
 

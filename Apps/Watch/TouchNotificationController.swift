@@ -39,6 +39,7 @@ struct TouchNotificationView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .scenePadding(.horizontal)
     }
 
     /// Three taps, half a second apart.

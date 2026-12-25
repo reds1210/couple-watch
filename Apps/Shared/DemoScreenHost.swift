@@ -13,12 +13,18 @@ struct DemoScreenHost<Content: View>: View {
         let showsEnd = request.hasSuffix(Self.endSuffix)
         content(showsEnd ? String(request.dropLast(Self.endSuffix.count)) : request)
             .defaultScrollAnchor(showsEnd ? .bottom : nil)
+            .environment(\.showsScreenEnd, showsEnd)
             .task {
                 // Give layout and symbols a moment before the script takes its picture.
                 try? await Task.sleep(for: .seconds(1))
                 LaunchOptions.reportScreenReady(request)
             }
     }
+}
+
+extension EnvironmentValues {
+    /// Whether the picture should show the end of the screen, for views that ignore `defaultScrollAnchor`.
+    @Entry var showsScreenEnd = false
 }
 
 /// Shown for a screen name that does not exist, so that a typo in the script is obvious in the picture.
