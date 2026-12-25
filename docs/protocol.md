@@ -195,6 +195,10 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 
 `POST /v1/location/request` → 一律回 `202 {}`。伺服器對對方手機送 `location` 推播（兩次至少間隔 45 秒），對方上傳後 `stateRev` 會改變。**不通知對方被查看**；對方關閉分享時也同樣回 `202`，查看的人只會看到沒有更新。
 
+### 檢查用（免配對）
+
+- `GET /healthz` → `{"ok":true,"protocol":1}`。加 `wait=25` 時過那麼多秒才回答（上限 25）；再加 `stream=1` 時改成每 5 秒送一小段，到時間結束。真機探針用它量手錶能不能撐住長輪詢。
+
 ## 6. 推播
 
 | 種類 | `apns-push-type` | `apns-topic` |
@@ -218,9 +222,9 @@ Worker 用 `coupleId` 找到對應的 Durable Object，由它驗證。
 ```json
 { "aps": { "alert": {"title-loc-key":"push.touch.title","loc-key":"push.touch.body"},
            "mutable-content": 1, "category": "TOUCH", "thread-id": "couple", "sound": "default" },
-  "e": {"seq":42,"id":"...","s":"a","ep":1,"b":"box"} }
+  "e": {"seq":42,"id":"...","s":"a","ep":1,"at":1798214576742,"b":"box"} }
 ```
-整包超過 4096 位元組時省略 `b`，由擴充功能用 `GET /v1/events` 加 `peek=1` 取回。擴充功能解密後依內容改寫文字與 `category`，再用 `POST /v1/receipts` 回報收到。
+`at` 是伺服器收到這個事件的時間，用來量推播花了多久。整包超過 4096 位元組時省略 `b`，由擴充功能用 `GET /v1/events` 加 `peek=1` 取回。擴充功能解密後依內容改寫文字與 `category`，再用 `POST /v1/receipts` 回報收到。
 
 **早上的通知**：`later` 到了，把同一位收件人已到期、還沒有回條的事件（包含更早幾晚的）合併成一則，照觸碰路徑送出。`category` 是 `MORNING`，`title-loc-key` 是 `push.morning.title`，`loc-key` 是 `push.morning.body`，`loc-args` 是 `["次數"]`；`e` 是其中最新的一筆，另外加上 `"c": 次數`。擴充功能取回這一晚的事件後，一次回報全部。都有回條了就不送。
 
