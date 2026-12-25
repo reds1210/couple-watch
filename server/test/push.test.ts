@@ -363,6 +363,8 @@ describe("quiet hours", () => {
       },
       e: { seq, id, s: "a", ep: 1, at: expect.any(Number), c: 3, b: box },
     });
+    // The time of the touch, not of the notification.
+    expect(push!.payload.e.at).toBeLessThan(later - 7 * HOUR);
 
     // The extension reports the whole night at once, and that was it.
     await b.post("/v1/receipts", { ids: sent.map((event) => event.id) });
@@ -714,6 +716,15 @@ describe("widget pushes", () => {
     ]);
     for (const push of pushes) expect(push.payload).toEqual({ aps: { "content-changed": true } });
     expect(apns.of("alert")).toEqual([]);
+  });
+
+  it("do not tell the partner that the settings have changed", async () => {
+    const { a } = await pairWithWidgets();
+    const at = Date.now();
+    await a.putSettings(at);
+    await a.delete(`/v1/state/settings?at=${at + 1}`);
+    await settle();
+    expect(apns.received).toEqual([]);
   });
 
   it("are merged into one every 15 minutes", async () => {
