@@ -26,7 +26,7 @@ env:
   # "-end" shows the end of a screen that is longer than the display.
   WATCH_SCREENS: >-
     home widgets widgets-end notification probe probe-end probe-heart probe-heart-end probe-haptics probe-haptics-end
-    probe-network probe-network-end probe-wakes probe-health probe-health-end probe-push probe-log
+    probe-haptic-types probe-network probe-network-end probe-wakes probe-health probe-health-end probe-push probe-log
   PHONE_SCREENS: home widgets probe probe-log probe-tokens probe-location probe-locked probe-network
 
 jobs:
@@ -61,7 +61,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: logs-simulator
-          path: build/logs/*.log
+          path: build/logs/*
           retention-days: 7
 
   device:
@@ -87,10 +87,6 @@ jobs:
           name: logs-device
           path: build/logs/*.log
           retention-days: 7
-      - name: Extension templates (temporary)
+      - name: Signing dry run (temporary)
         if: ${{ !cancelled() }}
-        run: |
-          cd "$DEVELOPER_DIR/Platforms"
-          find . -name "TemplateInfo.plist" | grep -i -E "location push|notification service|widget extension|watch.*app|Background Modes" | while read -r f; do
-            echo "=========== $f"; plutil -convert xml1 -o - "$f" | head -400
-          done
+        run: scripts/signing/dryrun/run.sh

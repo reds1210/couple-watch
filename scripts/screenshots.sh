@@ -90,5 +90,9 @@ for screen in "$@"; do
   [ "$result" -eq 1 ] && break
 done
 
+# What the system logged about our processes, the extensions included.
+with_timeout 120 xcrun simctl spawn "$udid" log show --last 30m --style compact \
+  --predicate 'process BEGINSWITH "Couple"' > "build/logs/system-$slug.log" 2>&1
+
 summary "$device_name ($runtime_name): $taken of $# screens, $(($(date +%s) - started)) s"
 exit "$result"
