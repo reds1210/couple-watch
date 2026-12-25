@@ -68,7 +68,7 @@ import Testing
         let settings = await world.server.requests("PUT /v1/state/health").compactMap { request in
             try? WireJSON.decode(PutStateRequest.self, from: request.body ?? Data()).settings
         }
-        let start = world.clock.now() - 10_000
+        let start: Timestamp = world.clock.now() - 10_000
         #expect(settings == [start, start + 5_000, start, start + 5_000])
         try await expectNoLeak(in: world)
     }

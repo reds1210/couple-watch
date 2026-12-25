@@ -118,7 +118,8 @@ import Testing
         let a = world.engine(.a, store: try await informedStore(world))
         let event = try await a.send(touch)
         #expect(await a.flush() == 0)
-        #expect(event.quietUntil == world.clock.now() + 24 * 3_600_000 - 60_000)
+        let latest: Timestamp = world.clock.now() + (24 * 3_600_000 - 60_000)
+        #expect(event.quietUntil == latest)
         #expect(await world.server.delays[event.id] == event.quietUntil)
     }
 
