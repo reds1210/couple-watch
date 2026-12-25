@@ -7,6 +7,7 @@ import Testing
 private struct LiveListener {
     private var iterator: AsyncStream<LiveUpdate>.Iterator
     private(set) var messages: [ReceivedLiveMessage] = []
+    private(set) var invitations: [InvitationState] = []
     private(set) var statuses: [ConnectionStatus] = []
 
     init(_ channel: LiveChannel) async {
@@ -23,9 +24,22 @@ private struct LiveListener {
         while !statuses.contains(status) { try await readOne() }
     }
 
+    /// Reads everything until the channel has stopped again.
+    mutating func waitForStop() async throws {
+        while statuses.count < 2 || statuses.last != .stopped { try await readOne() }
+    }
+
+    /// The next state of the invitation.
+    mutating func invitation() async throws -> InvitationState {
+        let count = invitations.count
+        while invitations.count == count { try await readOne() }
+        return invitations[count]
+    }
+
     private mutating func readOne() async throws {
         switch await iterator.next() {
         case .message(let message): messages.append(message)
+        case .invitation(let state): invitations.append(state)
         case .status(let status): statuses.append(status)
         case nil: throw Listener.Ended()
         }
@@ -36,10 +50,10 @@ private struct LiveListener {
     private let session = WireID.session()
 
     private func channel(
-        _ world: World, _ member: Member, _ kind: DeviceKind = .phone, clock: TestClock? = nil
+        _ world: World, _ member: Member, _ kind: DeviceKind = .phone, isInviter: Bool = false, clock: TestClock? = nil
     ) -> LiveChannel {
         LiveChannel(
-            session: session, api: world.api(member, kind), member: member, keys: Fixture.keys(),
+            session: session, api: world.api(member, kind), member: member, keys: Fixture.keys(), isInviter: isInviter,
             clock: clock ?? world.clock, random: FixedRandomSource())
     }
 
@@ -138,9 +152,9 @@ private struct LiveListener {
         await b.stop()
     }
 
-    @Test func numbersOfTwoDevices() {
+    @Test func numbersOfACorrectedClock() {
         var numbers = ReceivedNumbers()
-        // Every device counts on its own, so the numbers may overlap a little.
+        // The clock was set back a little while the app started again, so the numbers overlap.
         for n: Int64 in [10_000, 12_000, 11_000, 12_001, 7_002] {
             #expect(numbers.isNew(n), "\(n)")
             numbers.insert(n)
@@ -150,24 +164,26 @@ private struct LiveListener {
         #expect(!numbers.isNew(.max) && !numbers.isNew(20_000))
     }
 
-    @Test func thePartnersPhoneAndWatchTakePartTogether() async throws {
+    /// The app starts again within the same session, and in between the clock was set back by two seconds.
+    @Test func aClockThatWasSetBackBlocksNothing() async throws {
         let world = World()
         let b = channel(world, .b)
         var atB = await LiveListener(b)
         await b.start()
-        let watch = channel(world, .a, .watch)
-        // The clock of the phone is two seconds ahead.
-        let phone = channel(world, .a, .phone, clock: TestClock(now: world.clock.now() + 2_000))
-        for channel in [watch, phone] { await channel.start() }
-        for round in 0..<3 {
-            let down = LiveMessage.hold(isDown: true, at: Timestamp(Int64(round)))
-            await phone.send(down)
-            #expect(try await atB.message().message == down)
-            let measurement = LiveMessage.heartRate(bpm: 70 + round, at: 0)
-            await watch.send(measurement)
-            #expect(try await atB.message().message == measurement)
+        var clock = TestClock(now: world.clock.now() + 2_000)
+        for round in 0..<2 {
+            let a = channel(world, .a, clock: clock)
+            await a.start()
+            for bpm in [70 + round, 80 + round] {
+                let measurement = LiveMessage.heartRate(bpm: bpm, at: 0)
+                await a.send(measurement)
+                #expect(try await atB.message().message == measurement)
+            }
+            await a.stop(sayingBye: false)
+            clock = world.clock
         }
-        for channel in [watch, phone, b] { await channel.stop() }
+        #expect(atB.messages[2].n < atB.messages[1].n)
+        await b.stop()
     }
 
     @Test func forgedItemsAreDroppedAndBlockNothing() async throws {
@@ -366,5 +382,176 @@ private struct LiveListener {
         #expect(plan.moment(at: world.server.clock.now()).phase == .inhale)
         await a.stop()
         await b.stop()
+    }
+}
+
+// MARK: - Invitations
+
+/// Person `a` invites, and person `b` answers.
+@Suite(.timeLimit(.minutes(1))) struct InvitationTests {
+    private let session = WireID.session()
+
+    /// Pauses only end when the clock of the world is advanced, so the two minutes do not pass by themselves.
+    private func inviter(_ world: World) -> LiveChannel {
+        LiveChannel(
+            session: session, api: world.api(.a), member: .a, keys: Fixture.keys(), isInviter: true, clock: world.clock,
+            random: FixedRandomSource())
+    }
+
+    private func guest(_ world: World, keys: CoupleKeys = Fixture.keys()) -> LiveChannel {
+        LiveChannel(
+            session: session, api: world.api(.b), member: .b, keys: keys, clock: TestClock(), random: FixedRandomSource())
+    }
+
+    private var end: Timestamp { 1_798_214_500_000 + 120_000 }
+
+    @Test func thePartnerJoinsAndLeaves() async throws {
+        let world = World(holdsSleeps: true)
+        let a = inviter(world)
+        #expect(await a.invitation == .waiting(until: end))
+        var atA = await LiveListener(a)
+        await a.start()
+        #expect(try await atA.invitation() == .waiting(until: end))
+
+        let b = guest(world)
+        var atB = await LiveListener(b)
+        await b.start()
+        await b.send(.join(at: 5))
+        #expect(try await atA.invitation() == .joined)
+        // The message itself is delivered as well.
+        #expect(try await atA.message().message == .join(at: 5))
+        await b.stop()
+        #expect(try await atA.invitation() == .ended)
+        await a.stop()
+        // The person who was invited never sees anything about an invitation.
+        try await atB.waitForStop()
+        #expect(atB.invitations.isEmpty)
+        #expect(await b.invitation == nil)
+    }
+
+    @Test func thePartnerAnswersLater() async throws {
+        let world = World(holdsSleeps: true)
+        let a = inviter(world)
+        var atA = await LiveListener(a)
+        await a.start()
+        let b = guest(world)
+        await b.start()
+        await b.send(.later(at: 5))
+        #expect(try await atA.invitation() == .waiting(until: end))
+        #expect(try await atA.invitation() == .answeredLater)
+        // Leaving the screen after that is no news, and neither is the end of the two minutes.
+        await b.stop()
+        #expect(try await atA.message().message == .later(at: 5))
+        #expect(try await atA.message().message == .bye)
+        world.clock.advance(by: .seconds(120))
+        await a.stop()
+        try await atA.waitForStop()
+        #expect(atA.invitations == [.waiting(until: end), .answeredLater])
+    }
+
+    @Test func nobodyAnswersInTime() async throws {
+        let world = World(holdsSleeps: true)
+        let a = inviter(world)
+        var atA = await LiveListener(a)
+        await a.start()
+        #expect(try await atA.invitation() == .waiting(until: end))
+        while !world.clock.sleeps.contains(.seconds(120)) { await Task.yield() }
+        world.clock.advance(by: .seconds(119))
+        #expect(await a.invitation == .waiting(until: end))
+        world.clock.advance(by: .seconds(1))
+        #expect(try await atA.invitation() == .expired)
+        // A new listener, for example another screen, sees it at once.
+        var late = await LiveListener(a)
+        #expect(try await late.invitation() == .expired)
+        // The channel is still open. Whoever comes a little too late is welcome.
+        let b = guest(world)
+        await b.start()
+        await b.send(.join(at: 5))
+        #expect(try await atA.invitation() == .joined)
+        await a.stop()
+        await b.stop()
+    }
+
+    /// The app of the inviting person was in the background for a moment.
+    @Test func anInterruptionDoesNotEndTheInvitation() async throws {
+        let world = World(holdsSleeps: true)
+        let a = inviter(world)
+        var atA = await LiveListener(a)
+        await a.start()
+        while !world.clock.sleeps.contains(.seconds(120)) { await Task.yield() }
+        world.clock.advance(by: .seconds(50))
+        await a.stop(sayingBye: false)
+        #expect(await a.invitation == .waiting(until: end))
+        await a.start()
+        // It is still the same two minutes.
+        while !world.clock.sleeps.contains(.seconds(70)) { await Task.yield() }
+        world.clock.advance(by: .seconds(70))
+        #expect(try await atA.invitation() == .waiting(until: end))
+        #expect(try await atA.invitation() == .expired)
+        await a.stop()
+    }
+
+    @Test func givingUp() async throws {
+        let world = World(holdsSleeps: true)
+        let a = inviter(world)
+        var atA = await LiveListener(a)
+        let b = guest(world)
+        var atB = await LiveListener(b)
+        await a.start()
+        await b.start()
+        await a.stop()
+        #expect(try await atA.invitation() == .waiting(until: end))
+        #expect(try await atA.invitation() == .ended)
+        #expect(try await atB.message().message == .bye)
+        await b.stop()
+    }
+
+    /// Most messages lose their meaning after 15 seconds. An answer is worth waiting for the network.
+    @Test func anAnswerIsWorthMorePatience() async throws {
+        let world = World()
+        // The pauses between these attempts add up to more than half a minute.
+        await world.server.fail("POST /v1/live", .lostRequest, times: 12)
+        let session = session
+        let clock = TestClock()
+        let b = LiveChannel(
+            session: session, api: world.api(.b), member: .b, keys: Fixture.keys(), clock: clock, random: FixedRandomSource())
+        await b.send(.hold(isDown: true, at: 1))
+        await b.send(.join(at: 2))
+        await b.start()
+        await world.server.waitUntil { !$0.liveItems(session).isEmpty }
+        #expect(clock.uptime() > .seconds(30))
+        let messages = try await world.server.liveItems(session).map { try Fixture.keys().open($0, session: session) }
+        #expect(messages == [.join(at: 2)])
+        await b.stop()
+    }
+
+    @Test func anOldKeyEndsTheSession() async throws {
+        let world = World()
+        let session = session
+        await world.server.beginEpoch(2)
+        let b = guest(world)
+        var atB = await LiveListener(b)
+        await b.start()
+        await b.send(.join(at: 1))
+        try await atB.wait(for: .needsKey(epoch: 2))
+        #expect(await world.server.liveItems(session).isEmpty)
+        // With the new key a new channel takes part in the same session.
+        let again = guest(world, keys: Fixture.keys(epoch: 2))
+        await again.start()
+        await again.send(.join(at: 1))
+        await world.server.waitUntil { $0.liveItems(session).count == 1 }
+        await again.stop()
+    }
+
+    @Test func everyStateAndMessage() {
+        let waiting = InvitationState.waiting(until: 9)
+        let states = [waiting, .joined, .answeredLater, .ended, .expired]
+        func after(_ message: LiveMessage) -> [InvitationState] { states.map { $0.after(message) } }
+        #expect(after(.join(at: 1)) == [.joined, .joined, .joined, .joined, .joined])
+        #expect(after(.later(at: 1)) == [.answeredLater, .answeredLater, .answeredLater, .answeredLater, .answeredLater])
+        #expect(after(.bye) == [.ended, .ended, .answeredLater, .ended, .expired])
+        // Whoever sends a heart rate is there, even when the answer got lost.
+        #expect(after(.heartRate(bpm: 70, at: 1)) == [.joined, .joined, .answeredLater, .ended, .joined])
+        #expect(after(.unknown(kind: "wave")) == states)
     }
 }

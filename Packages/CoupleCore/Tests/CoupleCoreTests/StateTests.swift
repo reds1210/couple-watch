@@ -177,6 +177,7 @@ private func day(_ text: String) throws -> CalendarDay {
         #expect(full.limited(to: allowed).items == allowed)
         #expect(full.limited(to: [item]).items == [item])
         #expect(full.limited(to: []).isEmpty)
+        #expect(full.limited(to: everything) == full)
         // The name of the item must not even appear in what is sent.
         let json = try #require(
             JSONSerialization.jsonObject(with: StateBody.health(full.limited(to: allowed)).plaintext())
@@ -214,6 +215,56 @@ private func day(_ text: String) throws -> CalendarDay {
         #expect(!Profile(name: "Kiwi", quietHours: profile.quietHours).isQuiet(at: time, fallback: utc))
         #expect(!Profile(name: "K", quietHours: profile.quietHours, timeZoneName: "Moon/Base").isQuiet(at: time, fallback: utc))
         #expect(!Profile(name: "Kiwi").isQuiet(at: time))
+        // It ends at 07:30, which is eight hours later.
+        #expect(profile.quietEnd(at: time, fallback: utc) == time + 8 * 3_600_000)
+        #expect(profile.quietEnd(at: time + 8 * 3_600_000, fallback: utc) == nil)
+        #expect(Profile(name: "Kiwi").quietEnd(at: time) == nil)
+    }
+
+    @Test func settings() throws {
+        let json = #"{"share":["hr","sleep","steps","alert","location","mindful"],"v":1}"#
+        let items: Set<SharingItem> = [
+            .steps, .heartRate, .location, .sleep, .alert, SharingItem(rawValue: "mindful"),
+        ]
+        #expect(try state(.settings, json) == .settings(SharingSettings(items)))
+        // A name from a newer version survives.
+        #expect(try text(.settings(SharingSettings(items))) == json)
+        #expect(SharingSettings(items).healthItems == [.heartRate, .sleep, .steps])
+        // Nothing is shared unless it is switched on.
+        #expect(try state(.settings, #"{"v":1}"#) == .settings(SharingSettings()))
+        #expect(SharingSettings().items.isEmpty)
+        #expect(try text(.settings(SharingSettings())) == #"{"share":[],"v":1}"#)
+        // Damaged content must not switch anything on.
+        #expect(try state(.settings, #"{"share":[5,"cycle"]}"#) == .settings(SharingSettings([.cycle])))
+        #expect(throws: (any Error).self) { try state(.settings, #"{"share":"all"}"#) }
+    }
+
+    @Test func sharingItems() {
+        #expect(SharingItem.all.count == HealthItem.allCases.count + 3)
+        #expect(Set(SharingItem.all).count == SharingItem.all.count)
+        #expect(Set(SharingItem.all.compactMap(\.healthItem)) == Set(HealthItem.allCases))
+        #expect(SharingItem.heartRate.rawValue == "hr" && SharingItem.alert.healthItem == nil)
+    }
+
+    /// Every value is limited to what its owner has switched on.
+    @Test func whatThePartnerMaySee() throws {
+        var health = HealthSnapshot()
+        health.heartRate = HealthValue(72, at: 1)
+        health.steps = HealthValue(5, at: 1)
+        var onlySteps = health
+        onlySteps.heartRate = nil
+        let steps = SharingSettings([.steps, .location])
+        #expect(StateBody.health(health).limited(to: steps) == .health(onlySteps))
+        #expect(StateBody.health(health).limited(to: SharingSettings([.sleep])) == nil)
+        let location = StateBody.location(SharedLocation(latitude: 1, longitude: 2, accuracy: 3, at: 4))
+        #expect(location.limited(to: steps) == location)
+        #expect(location.limited(to: SharingSettings([.steps])) == nil)
+        let cycle = StateBody.cycle(CycleInfo(periods: []))
+        #expect(cycle.limited(to: steps) == nil)
+        #expect(cycle.limited(to: SharingSettings([.cycle])) == cycle)
+        // These are always visible.
+        let mood = StateBody.mood(CurrentMood(mood: .calm, at: 5))
+        #expect(mood.limited(to: SharingSettings()) == mood)
     }
 
     @Test func damagedProfile() throws {
@@ -234,6 +285,38 @@ private func day(_ text: String) throws -> CalendarDay {
         #expect(value.heartRateVariability == 48 && value.steps == 6_120 && value.bloodOxygen == 97)
         #expect(value.respiratoryRate == 14.5 && value.temperature == 0.2)
         #expect(try text(.trend(trend)) == json)
+    }
+
+    /// Every switch must remove exactly its own item from every day.
+    @Test func trendWithoutWhatIsSwitchedOff() throws {
+        let first = try day("2026-12-25")
+        let days = (0..<2).map { offset in
+            var day = HealthTrend.Day(day: first.adding(days: offset))
+            day.sleep = 1
+            day.heartRate = 2
+            day.restingHeartRate = 3
+            day.heartRateVariability = 4
+            day.bloodOxygen = 5
+            day.respiratoryRate = 6
+            day.temperature = 7
+            day.steps = 8
+            return day
+        }
+        let full = HealthTrend(days: days)
+        let everything = full.items
+        #expect(everything == Set(HealthItem.allCases).subtracting([.rings, .noise, .daylight]))
+        #expect(full.limited(to: everything) == full)
+        for item in everything {
+            let allowed = everything.subtracting([item])
+            let limited = full.limited(to: allowed)
+            #expect(limited.items == allowed)
+            #expect(limited.days.map(\.day) == days.map(\.day))
+            let json = try text(.trend(limited))
+            #expect(!json.contains("\"\(item.rawValue)\""))
+            #expect(full.limited(to: [item]).items == [item])
+        }
+        #expect(full.limited(to: []).isEmpty)
+        #expect(StateBody.trend(full).limited(to: SharingSettings([.rings, .location])) == nil)
     }
 
     @Test func trendKeepsTheNewestSevenDays() throws {

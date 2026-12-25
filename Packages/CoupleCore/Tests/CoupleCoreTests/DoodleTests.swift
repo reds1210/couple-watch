@@ -127,7 +127,8 @@ private func stroke(_ points: [(Int, Int, Milliseconds)], color: Doodle.Color = 
         #expect(result.strokes.count == 60)
         // What matters in the end: it can be encrypted and sent.
         let box = try Fixture.keys().seal(CoupleEvent(at: 1_798_214_576_742, body: .doodle(result)), id: "id", from: .a)
-        #expect(box.utf8.count <= WireLimits.maximumBoxLength)
+        let size = try #require(Base64URL.decode(box)).count
+        #expect(size <= WireLimits.maximumBoxSize)
     }
 
     @Test func tooManyDotsLoseTheLastOnes() {

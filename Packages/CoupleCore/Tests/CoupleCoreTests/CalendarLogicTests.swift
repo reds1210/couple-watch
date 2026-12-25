@@ -47,9 +47,24 @@ private func day(_ text: String) throws -> CalendarDay {
         #expect(!nap.contains(try utc("2026-06-01 00:00"), in: zone))
     }
 
+    @Test func theEndOfTheCurrentPeriod() throws {
+        let quiet = try hours("23:00", "07:30")
+        let taipei = try zone("Asia/Taipei")
+        #expect(quiet.end(at: try utc("2026-12-26 14:59"), in: taipei) == nil)
+        for time in ["2026-12-26 15:00", "2026-12-26 16:00", "2026-12-26 23:29"] {
+            #expect(quiet.end(at: try utc(time), in: taipei) == (try utc("2026-12-26 23:30")), "\(time)")
+        }
+        #expect(quiet.end(at: try utc("2026-12-26 23:30"), in: taipei) == nil)
+        // In Berlin the night of the change is an hour longer.
+        let berlin = try zone("Europe/Berlin")
+        #expect(quiet.end(at: try utc("2026-10-24 21:00"), in: berlin) == (try utc("2026-10-25 06:30")))
+        #expect(quiet.end(at: try utc("2026-10-23 21:00"), in: berlin) == (try utc("2026-10-24 05:30")))
+    }
+
     @Test func equalTimesMeanNone() throws {
         let none = try hours("08:00", "08:00")
         #expect(!none.contains(try utc("2026-06-01 08:00"), in: try zone("UTC")))
+        #expect(none.end(at: try utc("2026-06-01 08:00"), in: try zone("UTC")) == nil)
         #expect(none.nextChange(after: try utc("2026-06-01 08:00"), in: try zone("UTC")) == nil)
     }
 

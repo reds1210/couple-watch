@@ -181,11 +181,17 @@ import Testing
 
     @Test func sizeLimits() throws {
         let largest = Data(count: WireLimits.maximumBoxContent)
-        let box = try keys.sealText(largest, as: .event(id: "id"), from: .a)
-        #expect(box.utf8.count == 64 * 1024)
-        #expect(throws: CoupleCryptoError.tooLarge) {
-            try keys.sealText(largest + [0], as: .event(id: "id"), from: .a)
+        // The limits count the bytes before base64url.
+        for context in [BoxContext.event(id: "id"), .state(.health)] {
+            let box = try keys.sealText(largest, as: context, from: .a)
+            #expect(Base64URL.decode(box)?.count == 64 * 1024)
+            #expect(throws: CoupleCryptoError.tooLarge) { try keys.sealText(largest + [0], as: context, from: .a) }
         }
+        let live = BoxContext.live(session: "s", n: 1)
+        let small = Data(count: 4 * 1024 - WireLimits.sealingOverhead)
+        let message = try keys.sealText(small, as: live, from: .a)
+        #expect(Base64URL.decode(message)?.count == 4 * 1024)
+        #expect(throws: CoupleCryptoError.tooLarge) { try keys.sealText(small + [0], as: live, from: .a) }
         let blob = try keys.sealBlob(Data(count: WireLimits.maximumBlobContent), id: "id", from: .a)
         #expect(blob.count == 512 * 1024)
         #expect(throws: CoupleCryptoError.tooLarge) {
@@ -288,13 +294,44 @@ import Testing
         #expect(try InviteLink(text) == link)
     }
 
+    @Test func theNameOfTheInvitingPerson() throws {
+        let invite = PairingInvite()
+        // An invented name that would break the link without the encoding.
+        let link = try invite.link(inviteId: Fixture.inviteId, name: " \u{5C0F}\u{8C93} & k=1#é ")
+        #expect(link.name == "\u{5C0F}\u{8C93} & k=1#é")
+        #expect(link.text.hasSuffix("&n=%E5%B0%8F%E8%B2%93%20%26%20k%3D1%23%C3%A9"))
+        let read = try InviteLink(link.text)
+        #expect(read == link)
+        // It is only for display. The key does not depend on it.
+        let key = CoupleKeys.newRawKey()
+        #expect(try invite.open(read.seal(key), inviteId: Fixture.inviteId) == key)
+
+        for name in [nil, "", " \n"] {
+            let link = try invite.link(inviteId: Fixture.inviteId, name: name)
+            #expect(link.name == nil && !link.text.contains("&n="))
+        }
+        // The QR code must stay easy to scan, and no character is cut in half.
+        let long = try invite.link(inviteId: Fixture.inviteId, name: String(repeating: "\u{8C93}", count: 21))
+        #expect(long.name == String(repeating: "\u{8C93}", count: 20))
+        // A damaged name does not make the invitation useless.
+        #expect(try InviteLink(invite.link(inviteId: Fixture.inviteId).text + "&n=%E5%B0").name == nil)
+    }
+
+    /// Whoever is not nearby gets the link in a message, and may copy more than the link.
+    @Test func findsTheLinkInAPastedText() throws {
+        let link = try PairingInvite().link(inviteId: Fixture.inviteId, name: "Kiwi")
+        for text in [" \(link.text)", "\(link.text)\n", "Look: \(link.text) See you", "\n\(link.text)\r\n\n"] {
+            #expect(try InviteLink(text) == link, "\(text)")
+        }
+    }
+
     @Test func refusesOtherTexts() throws {
         let link = try PairingInvite().link(inviteId: Fixture.inviteId)
         let key = Base64URL.encode(link.publicKey)
         let secret = Base64URL.encode(link.secret)
         let good = link.text
         for text in [
-            "", "https://example.com", "couple://invite", "couple://invite?v=1", "couple://other#v=1", " " + good,
+            "", "https://example.com", "couple://invite", "couple://invite?v=1", "couple://other#v=1",
             "COUPLE://invite#v=1",
         ] {
             #expect(throws: InviteLinkError.notAnInvitation, "\(text)") { try InviteLink(text) }
@@ -308,7 +345,7 @@ import Testing
             good + "&",
             String(good.dropLast()),  // cut off
             good + "=",
-            good + " ",
+            good + "&n=a&n=b",
             good.replacingOccurrences(of: key, with: Base64URL.encode(Data(count: 31))),
             good.replacingOccurrences(of: link.inviteId, with: Fixture.coupleId),
             good.replacingOccurrences(of: link.inviteId, with: link.inviteId + ".x"),

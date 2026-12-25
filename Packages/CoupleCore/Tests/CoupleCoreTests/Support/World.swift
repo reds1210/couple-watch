@@ -8,10 +8,10 @@ struct World {
     let clock: TestClock
     let server: FakeServer
 
-    /// All clocks agree and pauses end at once. With `holdsSleeps`, pauses never end by themselves.
-    init(holdsSleeps: Bool = false) {
-        clock = TestClock(holdsSleeps: holdsSleeps)
-        server = FakeServer(clock: TestClock())
+    /// All clocks agree and pauses end at once. With `holdsSleeps`, pauses only end when the clock is advanced.
+    init(now: Timestamp = 1_798_214_500_000, holdsSleeps: Bool = false) {
+        clock = TestClock(now: now, holdsSleeps: holdsSleeps)
+        server = FakeServer(clock: TestClock(now: now))
     }
 
     func api(_ member: Member, _ kind: DeviceKind = .phone) -> CoupleAPI {
@@ -39,6 +39,29 @@ struct World {
         let engine = engine(member, keys: keys)
         for state in states { try await engine.share(state) }
         #expect(await engine.flush() == 0)
+    }
+
+    /// Moves switches on another device of the same person.
+    func setSharing(_ isOn: Bool, of items: Set<SharingItem>, for member: Member) async throws {
+        let engine = engine(member)
+        try await engine.setSharing(isOn, of: items)
+        #expect(await engine.flush() == 0)
+    }
+
+    /// Lets time pass for everyone.
+    func advance(by duration: Duration) {
+        for clock in [clock, server.clock] { clock.advance(by: duration) }
+    }
+
+    /// What the server has now, as the partner reads it. nil when there is nothing.
+    func state(_ slot: Slot, of member: Member, keys: CoupleKeys = Fixture.keys()) async throws -> StateBody? {
+        try await server.states[SealedState.storageKey(slot, member)].flatMap { try keys.open($0) }
+    }
+
+    /// Everything that the server ever had in a slot, oldest first and without the deletions.
+    func history(_ slot: Slot, of member: Member) async throws -> [StateBody] {
+        try await server.history.filter { $0.slot == slot && $0.sender == member }
+            .compactMap { try Fixture.keys().open($0) }
     }
 }
 
@@ -76,6 +99,11 @@ struct Listener {
         try await next { if case .ownEvent(let event) = $0 { event } else { nil } }
     }
 
+    /// The next event that has reached the server, with the end of the partner's quiet hours.
+    mutating func sent() async throws -> OutgoingEvent {
+        try await next { if case .sent(let id, _, let end) = $0 { OutgoingEvent(id: id, quietUntil: end) } else { nil } }
+    }
+
     mutating func partnerState() async throws -> ReceivedState {
         try await next { if case .partnerState(let state) = $0 { state } else { nil } }
     }
@@ -90,7 +118,7 @@ struct Listener {
 
     /// The id of the next event that has reached the server.
     mutating func sentId() async throws -> String {
-        try await next { if case .sent(let id, _) = $0 { id } else { nil } }
+        try await next { if case .sent(let id, _, _) = $0 { id } else { nil } }
     }
 
     /// Reads until a request has failed.

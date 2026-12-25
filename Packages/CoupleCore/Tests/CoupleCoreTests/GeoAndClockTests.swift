@@ -110,7 +110,6 @@ private func isClose(_ left: Double, _ right: Double, within tolerance: Double =
         #expect(clock.offset == 0)
         #expect(clock.uncertainty == nil)
         #expect(clock.serverTime(at: 500) == 500)
-        #expect(clock.latestServerTime(at: 500) == 500)
     }
 
     @Test func halfTheRoundTripIsAssumedForEachWay() {
@@ -121,9 +120,6 @@ private func isClose(_ left: Double, _ right: Double, within tolerance: Double =
         #expect(clock.uncertainty == 50)
         #expect(clock.serverTime(at: 5_000) == 6_000)
         #expect(clock.deviceTime(at: 6_000) == 5_000)
-        // At most 50 ms more, and one more for every ten seconds since the measurement.
-        #expect(clock.latestServerTime(at: 100) == 1_150)
-        #expect(clock.latestServerTime(at: 100_100) == 101_160)
     }
 
     @Test func aQuickAnswerWins() {

@@ -388,6 +388,176 @@ import Testing
     }
 }
 
+@Suite struct SettingsFirstTests {
+    private let keys = Fixture.keys()
+
+    private func change(_ order: Int64, _ change: SharingChange) throws -> OutboxItem {
+        OutboxItem(
+            id: OutboxItem.id(for: .settings), order: order, epoch: 1,
+            content: .changeSharing(
+                writtenAt: 5, box: try keys.sealText(WireJSON.encode(change), as: .state(.settings), from: .a)))
+    }
+
+    private func value(_ order: Int64, _ state: StateBody) throws -> OutboxItem {
+        OutboxItem(
+            id: OutboxItem.id(for: state.slot), order: order, epoch: 1,
+            content: .putState(slot: state.slot, writtenAt: 5, box: try keys.seal(state, from: .a)))
+    }
+
+    @Test func theSettingsOvertakeEverythingElse() throws {
+        var outbox = Outbox()
+        let mood = try value(1, .mood(CurrentMood(mood: .calm, at: 1)))
+        let settings = try change(2, SharingChange())
+        let event = OutboxItem(id: "e", order: 3, epoch: 1, content: .event(notify: .touch, box: "box"))
+        for item in [mood, settings, event] { outbox.insert(item) }
+        #expect(outbox.firstState == settings)
+        #expect(outbox.sharingChange == settings)
+        #expect(outbox.firstEvent == event)
+        outbox.remove(settings)
+        #expect(outbox.firstState == mood)
+        #expect(outbox.sharingChange == nil)
+    }
+
+    @Test func aWaitingChangeSurvivesANewKey() throws {
+        var change = SharingChange()
+        change.turn(true, [.steps])
+        let item = try self.change(1, change)
+        var ring = KeyRing(current: keys, older: [])
+        ring.replaceCurrent(with: Fixture.keys(epoch: 2))
+        #expect(item.isReadable(with: ring, by: .a))
+        let new = try #require(item.sealed(for: ring, by: .a))
+        guard case .changeSharing(let writtenAt, let box) = new.content else {
+            Issue.record("Not a change")
+            return
+        }
+        #expect(writtenAt == 5)
+        let content = try Fixture.keys(epoch: 2).openText(box, as: .state(.settings), from: .a, epoch: 2)
+        #expect(try WireJSON.decode(SharingChange.self, from: content) == change)
+        #expect(!item.isReadable(with: KeyRing(current: Fixture.keys(epoch: 2), older: []), by: .a))
+    }
+
+    @Test func changesAddUp() {
+        var change = SharingChange()
+        change.turn(true, [.steps, .sleep])
+        change.turn(false, [.steps, .heartRate])
+        change.turn(true, [.heartRate, .noise])
+        #expect(change.on == [.sleep, .heartRate, .noise] && change.off == [.steps])
+        // What the change does not mention stays as it is.
+        let old = SharingSettings([.steps, .cycle])
+        #expect(change.applied(to: old) == SharingSettings([.sleep, .heartRate, .noise, .cycle]))
+        // After a later decision on the other device it can only switch off.
+        #expect(change.applied(to: old, isOutdated: true) == SharingSettings([.cycle]))
+    }
+}
+
+/// What has to be written in the place of a value that is on the server already.
+@Suite struct KnownStatesTests {
+    private let keys = Fixture.keys()
+
+    private func sealed(
+        _ body: StateBody, rev: Int64 = 1, at time: Timestamp = 100, from sender: Member = .a, keys: CoupleKeys = Fixture.keys()
+    ) throws -> SealedState {
+        SealedState(
+            sender: sender, slot: body.slot, rev: rev, epoch: keys.epoch, at: time, box: try keys.seal(body, from: sender))
+    }
+
+    private func known(_ states: [SealedState]) -> KnownStates {
+        KnownStates(stored: states, rev: 9, member: .a)
+    }
+
+    private var health: StateBody {
+        var health = HealthSnapshot()
+        health.heartRate = HealthValue(72, at: 1)
+        health.steps = HealthValue(5, at: 1)
+        return .health(health)
+    }
+
+    private let location = StateBody.location(SharedLocation(latitude: 1, longitude: 2, accuracy: 3, at: 4))
+
+    @Test func nothingHasToBeCorrected() throws {
+        let ring = KeyRing(current: keys, older: [])
+        let everything = try sealed(.settings(SharingSettings(Set(SharingItem.all))))
+        let onlySteps = try sealed(.settings(SharingSettings([.steps])))
+        for states in [
+            try [everything, sealed(health), sealed(location)],
+            // Without settings nobody can tell.
+            try [sealed(health)],
+            // The values of the partner are not our business.
+            try [onlySteps, sealed(health, from: .b)],
+        ] {
+            #expect(known(states).correction(for: .a, with: ring) == nil)
+        }
+    }
+
+    @Test func whatIsSwitchedOffDisappears() throws {
+        let ring = KeyRing(current: keys, older: [])
+        var known = known([
+            try sealed(.settings(SharingSettings([.steps]))), try sealed(health, at: 200), try sealed(location, at: 300),
+        ])
+        let first = try #require(known.correction(for: .a, with: ring))
+        // One millisecond later than the value, so that the server takes it and nothing newer gets lost.
+        #expect(first.slot == .health && first.at == 201)
+        let content = try #require(first.content)
+        let shared = try StateBody(slot: .health, plaintext: content)
+        #expect(shared == health.limited(to: SharingSettings([.steps])))
+
+        known.note(try sealed(shared, at: 201))
+        let second = try #require(known.correction(for: .a, with: ring))
+        #expect(second == StateCorrection(slot: .location, content: nil, at: 301))
+        known.note(SealedState(sender: .a, slot: .location, rev: 0, epoch: 1, at: 301, box: nil))
+        #expect(known.correction(for: .a, with: ring) == nil)
+    }
+
+    @Test func whatThePartnerCannotReadIsSealedAgain() throws {
+        let ring = KeyRing(current: Fixture.keys(epoch: 2), older: [keys])
+        let settings = StateBody.settings(SharingSettings([.steps, .heartRate]))
+        var known = known([try sealed(settings, at: 50), try sealed(health, at: 200)])
+        for (body, time) in [(settings, 50), (health, 200)] as [(StateBody, Timestamp)] {
+            let correction = try #require(known.correction(for: .a, with: ring))
+            // As old as before.
+            #expect(correction.slot == body.slot && correction.at == time)
+            let content = try #require(correction.content)
+            #expect(try StateBody(slot: body.slot, plaintext: content) == body)
+            known.note(try sealed(body, at: time, keys: Fixture.keys(epoch: 2)))
+        }
+        #expect(known.correction(for: .a, with: ring) == nil)
+    }
+
+    @Test func whatNobodyCanCheck() throws {
+        let ring = KeyRing(current: Fixture.keys(epoch: 2), older: [])
+        let settings = try sealed(.settings(SharingSettings([.steps])), keys: Fixture.keys(epoch: 2))
+        // The key of these two is gone.
+        let known = known([settings, try sealed(health, at: 200), try sealed(location, at: 300)])
+        // The location is switched off, so it can be deleted without looking. The health values may be fine.
+        #expect(known.correction(for: .a, with: ring) == StateCorrection(slot: .location, content: nil, at: 301))
+        #expect(
+            known.correction(for: .a, with: ring, removingUnreadable: true)
+                == StateCorrection(slot: .health, content: nil, at: 201))
+    }
+
+    @Test func revisions() throws {
+        // Without the own settings the store is not enough, so everything is asked for once more.
+        let alone = try sealed(health)
+        #expect(known([alone]).rev == 0)
+        var known = known([try sealed(.settings(SharingSettings([.steps])), rev: 4), try sealed(health, rev: 5)])
+        #expect(known.rev == 9)
+        // An answer that was on its way for a long time.
+        known.take(StatePage(rev: 5, slots: [try sealed(location, rev: 3)]), since: 2)
+        #expect(known.rev == 9)
+        #expect(known[.location, .a] != nil)
+        known.take(StatePage(rev: 5, slots: [try sealed(.settings(SharingSettings()), rev: 3)]), since: 2)
+        #expect(known.settings(of: .a, with: KeyRing(current: keys, older: []))?.settings.items == [.steps])
+        // This one leaves a gap, so the next request must begin before it.
+        known.take(StatePage(rev: 30, slots: []), since: 20)
+        #expect(known.rev == 9)
+        known.take(StatePage(rev: 12, slots: []), since: 9)
+        #expect(known.rev == 12)
+        // An older value never replaces a later one.
+        known.note(try sealed(health, at: 99))
+        #expect(known[.health, .a]?.at == 100)
+    }
+}
+
 @Suite struct SyncStoreTests {
     private let folder = FileManager.default.temporaryDirectory
         .appendingPathComponent("couple-core-tests-\(WireID.uuid())", isDirectory: true)
@@ -414,18 +584,20 @@ import Testing
         try await store.savePosition(SyncPosition(coupleId: "d", seq: 1, stateRev: 0))
         #expect(try await store.loadPosition() == SyncPosition(coupleId: "d", seq: 1, stateRev: 0))
 
-        let put = OutboxItem(id: "state-mood", order: 3, epoch: 1, content: .putState(slot: .mood, writtenAt: .device(5), box: "b"))
-        let delete = OutboxItem(id: "state-mood", order: 4, epoch: 1, content: .deleteState(slot: .mood))
+        let put = OutboxItem(id: "state-mood", order: 3, epoch: 1, content: .putState(slot: .mood, writtenAt: 5, box: "b"))
+        let delete = OutboxItem(id: "state-mood", order: 4, epoch: 1, content: .deleteState(slot: .mood, writtenAt: 6))
+        let change = OutboxItem(id: "state-settings", order: 5, epoch: 1, content: .changeSharing(writtenAt: 7, box: "b"))
         try await store.saveOutboxItem(event("e1", order: 1))
         try await store.saveOutboxItem(event("e2", order: 2))
         try await store.saveOutboxItem(put)
         try await store.saveOutboxItem(delete)
+        try await store.saveOutboxItem(change)
         // The first version was sent in the meantime. The second one is still waiting.
         try await store.removeOutboxItem(put)
         try await store.removeOutboxItem(event("e1", order: 1))
         try await store.removeOutboxItem(event("never", order: 1))
         let items = try await store.loadOutbox().sorted { $0.order < $1.order }
-        #expect(items == [event("e2", order: 2), delete])
+        #expect(items == [event("e2", order: 2), delete, change])
 
         try await store.saveStates([state(.a, .mood, 1), state(.b, .mood, 2), state(.a, .shared, 3)])
         try await store.saveStates([state(.b, .shared, 4), state(.a, .mood, 5, box: nil), state(.b, .cycle, 6, box: nil)])
@@ -492,11 +664,12 @@ import Testing
         let engine = World().engine(.a, store: FileSyncStore(folder: folder))
         try await engine.send(.note("very private words"))
         try await engine.share(.location(SharedLocation(latitude: 12.345, longitude: 1, accuracy: 1, at: 0)))
+        try await engine.setSharing(true, of: [.cycle])
         let files = try FileManager.default.subpathsOfDirectory(atPath: folder.path)
-        #expect(files.filter { $0.hasSuffix(".json") }.count == 2)
+        #expect(files.filter { $0.hasSuffix(".json") }.count == 3)
         for file in files where file.hasSuffix(".json") {
             let text = try String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8)
-            #expect(!text.contains("private") && !text.contains("12.345") && !text.contains("mood"))
+            for word in ["private", "12.345", "mood", "cycle"] { #expect(!text.contains(word)) }
         }
     }
 }

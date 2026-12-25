@@ -212,6 +212,19 @@ extension Int {
         let alone: CoupleInfo = try decode(#"{"member":"a","epoch":1,"paired":false,"partner":null,"now":9}"#)
         #expect(alone.partnerDevices.isEmpty)
     }
+
+    @Test func whetherThePartnerHasTheAppOpen() {
+        func info(_ phone: Timestamp?, _ watch: Timestamp?) -> CoupleInfo {
+            CoupleInfo(
+                member: .a, epoch: 1, paired: true,
+                partnerDevices: [.init(kind: .phone, lastSeenAt: phone), .init(kind: .watch, lastSeenAt: watch)],
+                now: 100_000)
+        }
+        #expect(info(100_000, nil).isPartnerActive)
+        #expect(info(1, 70_000).isPartnerActive)
+        #expect(!info(69_999, 1).isPartnerActive)
+        #expect(!info(nil, nil).isPartnerActive)
+    }
 }
 
 @Suite struct SyncMessageTests {
@@ -290,7 +303,13 @@ extension Int {
         #expect(
             try json(PostEventRequest(id: "i", epoch: 1, notify: .touch, box: "b"))
                 == #"{"box":"b","epoch":1,"id":"i","notify":"touch"}"#)
+        #expect(
+            try json(PostEventRequest(id: "i", epoch: 1, notify: .touch, later: 1_798_241_400_000, box: "b"))
+                == #"{"box":"b","epoch":1,"id":"i","later":1798241400000,"notify":"touch"}"#)
         #expect(try json(PutStateRequest(epoch: 1, at: 5, box: "b")) == #"{"at":5,"box":"b","epoch":1}"#)
+        #expect(
+            try json(PutStateRequest(epoch: 1, at: 5, settings: 4, box: "b"))
+                == #"{"at":5,"box":"b","epoch":1,"settings":4}"#)
         #expect(try json(PostLiveRequest(n: 7, epoch: 1, box: "b")) == #"{"box":"b","epoch":1,"n":7}"#)
         #expect(try json(PostReceiptsRequest(ids: ["a"])) == #"{"ids":["a"]}"#)
     }
@@ -304,6 +323,10 @@ extension Int {
         let large: [AnyHashable: Any] = ["e": ["seq": 42, "id": "i", "s": "a", "ep": 1] as [String: Any]]
         #expect(PushEvent(userInfo: large)?.box == nil)
         #expect(PushEvent(userInfo: large)?.id == "i")
+        #expect(PushEvent(userInfo: large)?.count == nil)
+        // The notification in the morning stands for several events.
+        let morning: [AnyHashable: Any] = ["e": ["seq": 42, "id": "i", "s": "a", "ep": 1, "c": 3, "at": 7] as [String: Any]]
+        #expect(PushEvent(userInfo: morning) == PushEvent(seq: 42, id: "i", sender: .a, epoch: 1, box: nil, count: 3))
         #expect(PushEvent(userInfo: [:]) == nil)
         #expect(PushEvent(userInfo: ["e": "text"]) == nil)
         #expect(PushEvent(userInfo: ["e": ["id": "i"]]) == nil)
@@ -344,6 +367,9 @@ extension Int {
             try body("live", #"{"s":"x","k":"dance"}"#)
                 == .live(LiveInvitation(session: "x", kind: LiveKind(rawValue: "dance"))))
         #expect(WireID.isSixteenBytes(LiveInvitation(kind: .hold).session))
+        let date = EventBody.live(LiveInvitation(session: "x", kind: .date))
+        #expect(try body("live", #"{"s":"x","k":"date"}"#) == date)
+        #expect(try text(date) == #"{"at":5,"body":{"k":"date","s":"x"},"type":"live","v":1}"#)
     }
 
     @Test func mood() throws {
@@ -430,12 +456,22 @@ extension Int {
         #expect(EventBody.doodle(doodle).defaultNotify == .message)
         #expect(EventBody.alert(AlertBody(kind: .fall, measuredAt: 0)).defaultNotify == .urgent)
         #expect(EventBody.unknown(type: "card").defaultNotify == nil)
+        #expect(NotifyKind.allCases.filter(\.respectsQuietHours) == [.touch, .message])
+    }
+
+    @Test func switchesForEvents() {
+        #expect(EventBody.alert(AlertBody(kind: .fall, measuredAt: 0)).sharingItem == .alert)
+        #expect(EventBody.arrive(ArrivalBody(place: "home", name: "x")).sharingItem == .location)
+        #expect(EventBody.touch(TouchBody(pattern: .single)).sharingItem == nil)
+        #expect(EventBody.live(LiveInvitation(kind: .date)).sharingItem == nil)
     }
 }
 
 @Suite struct LiveMessageTests {
     @Test(arguments: [
-        (#"{"at":0,"bpm":72,"k":"hr"}"#, LiveMessage.heartRate(bpm: 72, at: 0)),
+        (#"{"at":0,"k":"join"}"#, LiveMessage.join(at: 0)),
+        (#"{"at":0,"k":"later"}"#, .later(at: 0)),
+        (#"{"at":0,"bpm":72,"k":"hr"}"#, .heartRate(bpm: 72, at: 0)),
         (#"{"at":0,"down":true,"k":"hold"}"#, .hold(isDown: true, at: 0)),
         (
             #"{"k":"breathe","p":[4000,2000,6000],"start":0}"#,
@@ -456,7 +492,7 @@ extension Int {
     @Test func unknownAndDamaged() throws {
         #expect(try LiveMessage(plaintext: Data(#"{"k":"wave","x":1}"#.utf8)) == .unknown(kind: "wave"))
         #expect(throws: (any Error).self) { try LiveMessage.unknown(kind: "wave").plaintext() }
-        for text in [#"{"k":"hr"}"#, #"{"bpm":70}"#, #"{"k":"breathe","start":0,"p":[0,0,0]}"#] {
+        for text in [#"{"k":"hr"}"#, #"{"k":"join"}"#, #"{"bpm":70}"#, #"{"k":"breathe","start":0,"p":[0,0,0]}"#] {
             #expect(throws: (any Error).self) { try LiveMessage(plaintext: Data(text.utf8)) }
         }
         #expect(

@@ -17,7 +17,7 @@ import Testing
         await b.start()
 
         let touch = EventBody.touch(TouchBody(pattern: try #require(TouchPattern(taps: [0, 180, 900]))))
-        let id = try await a.send(touch)
+        let id = try await a.send(touch).id
         let received = try await atB.partnerEvent()
         #expect(received.id == id)
         #expect(received.body == touch)
@@ -30,7 +30,7 @@ import Testing
         if !atA.seen.contains(sent) { try await atA.wait(for: sent) }
 
         // And back.
-        let answer = try await b.send(.touch(TouchBody(pattern: .single, replyTo: id)))
+        let answer = try await b.send(.touch(TouchBody(pattern: .single, replyTo: id))).id
         #expect(try await atA.partnerEvent().id == answer)
         await a.stop()
         await b.stop()
@@ -71,7 +71,7 @@ import Testing
         await phone.start()
         let watch = world.engine(.a, .watch)
         await watch.start()
-        let id = try await watch.send(.note("from the wrist"))
+        let id = try await watch.send(.note("from the wrist")).id
         let own = try await atPhone.ownEvent()
         #expect(own.id == id && own.sender == .a)
 
@@ -106,7 +106,12 @@ import Testing
 
     @Test func unknownTypesCannotBeSent() async throws {
         let engine = World().engine(.a)
-        await #expect(throws: CoupleCryptoError.unreadableContent) { try await engine.send(.unknown(type: "card")) }
+        await #expect(throws: SendError.unusable(.unreadableContent)) {
+            try await engine.send(.unknown(type: "card"))
+        }
+        await #expect(throws: SendError.unusable(.tooLarge)) {
+            try await engine.send(.note(String(repeating: "x", count: 70_000)))
+        }
         #expect(await engine.unsentCount == 0)
     }
 
@@ -127,8 +132,8 @@ import Testing
         #expect(received.body == mood && received.slot == .mood && received.sender == .a)
         #expect(try await atWatch.ownState().body == mood)
 
-        // Switching it off removes it from the partner's screen.
-        await a.stopSharing(.mood)
+        // Having no mood any more removes it from the partner's screen.
+        await a.removeState(.mood)
         let removed = try await atB.partnerState()
         #expect(removed.slot == .mood && removed.body == nil)
         for engine in [a, watch, b] { await engine.stop() }
@@ -137,31 +142,41 @@ import Testing
     @Test func onlyTheNewestWaitingValueIsSent() async throws {
         let world = World()
         let a = world.engine(.a)
-        for steps in 1...5 {
-            var health = HealthSnapshot()
-            health.steps = HealthValue(Double(steps), at: 1)
-            try await a.share(.health(health))
-        }
+        let profiles = (1...5).map { StateBody.profile(Profile(name: "\($0)")) }
+        for profile in profiles { try await a.share(profile) }
         try await a.share(.mood(CurrentMood(mood: .calm, at: 1)))
         #expect(await a.unsentCount == 2)
         #expect(await a.flush() == 0)
-        #expect(await world.server.requests("PUT /v1/state/health").count == 1)
-        let state = try #require(await world.server.states["a-health"])
-        guard case .health(let health) = try Fixture.keys().open(state) else {
-            Issue.record("Not a health state")
-            return
-        }
-        #expect(health.steps?.value == 5)
+        #expect(await world.server.requests("PUT /v1/state/profile").count == 1)
+        #expect(try await world.state(.profile, of: .a) == profiles.last)
     }
 
-    @Test func aValueThatIsNoLongerSharedNeverLeavesTheDevice() async throws {
+    @Test func aValueThatWasRemovedInTimeNeverLeavesTheDevice() async throws {
         let world = World()
         let a = world.engine(.a)
-        try await a.share(.location(SharedLocation(latitude: 1, longitude: 2, accuracy: 3, at: 0)))
-        await a.stopSharing(.location)
+        try await a.share(.mood(CurrentMood(mood: .sad, at: 1)))
+        await a.removeState(.mood)
         #expect(await a.flush() == 0)
         #expect(await world.server.requests("PUT").isEmpty)
-        #expect(await world.server.requests("DELETE /v1/state/location").count == 1)
+        #expect(await world.server.requests("DELETE /v1/state/mood").count == 1)
+    }
+
+    /// The time of a deletion is the time of the decision, not of the moment when it reaches the server.
+    @Test func aDeletionNeverRemovesSomethingNewer() async throws {
+        let world = World()
+        let phone = world.engine(.a)
+        let watch = world.engine(.a, .watch)
+        try await phone.share(.mood(CurrentMood(mood: .sad, at: 1)))
+        #expect(await phone.flush() == 0)
+        await phone.removeState(.mood)
+        // The phone has no network. Meanwhile there is a new mood on the watch.
+        world.advance(by: .seconds(10))
+        let mood = StateBody.mood(CurrentMood(mood: .happy, at: 2))
+        try await watch.share(mood)
+        #expect(await watch.flush() == 0)
+        #expect(await phone.flush() == 0)
+        #expect(await world.server.requests("DELETE").count == 1)
+        #expect(try await world.state(.mood, of: .a) == mood)
     }
 
     @Test func sharingAgainWhileTheDeletionIsOnItsWay() async throws {
@@ -171,24 +186,23 @@ import Testing
         #expect(await a.flush() == 0)
 
         await world.server.fail("DELETE", .delayed)
-        await a.stopSharing(.mood)
+        await a.removeState(.mood)
         async let unsent = a.flush()
         await world.server.waitUntil { !$0.requests("DELETE").isEmpty }
-        // The switch is turned on again, three seconds before the server gets to know about the deletion.
+        // There is a new mood three seconds before the server gets to know about the deletion.
         let again = StateBody.mood(CurrentMood(mood: .happy, at: 2))
         try await a.share(again)
-        for clock in [world.clock, world.server.clock] { clock.advance(by: .seconds(3)) }
+        world.advance(by: .seconds(3))
         await world.server.release()
         #expect(await unsent == 0)
-        let state = try #require(await world.server.states["a-mood"])
-        #expect(try Fixture.keys().open(state) == again)
+        #expect(try await world.state(.mood, of: .a) == again)
     }
 
     @Test func nothingToDeleteIsAsGoodAsDeleted() async throws {
         let world = World()
         await world.server.fail("DELETE", .status(404, code: "not_found"))
         let a = world.engine(.a)
-        await a.stopSharing(.cycle)
+        await a.removeState(.mood)
         #expect(await a.flush() == 0)
     }
 
@@ -220,7 +234,7 @@ import Testing
         let store = MemorySyncStore()
         let before = world.engine(.a, store: store)
         var ids: [String] = []
-        for index in 0..<30 { ids.append(try await before.send(.note("note \(index)"))) }
+        for index in 0..<30 { ids.append(try await before.send(.note("note \(index)")).id) }
         try await before.share(.mood(CurrentMood(mood: .calm, at: 1)))
         #expect(await world.server.requests.isEmpty)
 
@@ -248,7 +262,7 @@ import Testing
         let a = world.engine(.a)
         var atA = await Listener(a)
         await a.start()
-        let id = try await a.send(.note("once"))
+        let id = try await a.send(.note("once")).id
         try await atA.wait(for: .sent(id: id, seq: 1))
         #expect(await world.server.requests("POST /v1/events").count == 4)
         #expect(await world.server.events.map(\.id) == [id])
@@ -262,7 +276,7 @@ import Testing
         let store = MemorySyncStore()
         await world.server.fail("POST /v1/events", .lostAnswer)
         let before = world.engine(.a, store: store)
-        let id = try await before.send(.note("once"))
+        let id = try await before.send(.note("once")).id
         #expect(await before.flush() == 1)
         let after = world.engine(.a, store: store)
         #expect(await after.flush() == 0)
@@ -287,7 +301,7 @@ import Testing
                     token: Fixture.token(.a)),
                 member: .a, keys: Fixture.keys(), store: FileSyncStore(folder: folder), clock: world.clock,
                 random: FixedRandomSource())
-            let id = try await widget.send(.note(text))
+            let id = try await widget.send(.note(text)).id
             #expect(await widget.flush() == 1)
             return id
         }
@@ -317,8 +331,8 @@ import Testing
         let a = world.engine(.a)
         var atA = await Listener(a)
         await a.start()
-        let first = try await a.send(.note("too much"))
-        let second = try await a.send(.note("fine"))
+        let first = try await a.send(.note("too much")).id
+        let second = try await a.send(.note("fine")).id
         try await atA.wait(for: .notSent(id: first, reason: .rejected(.tooLarge)))
         try await atA.wait(for: .sent(id: second, seq: 1))
         #expect(await a.unsentCount == 0)
@@ -329,9 +343,9 @@ import Testing
         let world = World()
         let a = world.engine(.a)
         var atA = await Listener(a)
-        let invitation = try await a.send(.live(LiveInvitation(kind: .heart)))
-        let short = try await a.send(.touch(TouchBody(pattern: .single)), validity: .seconds(600))
-        let note = try await a.send(.note("later"))
+        let invitation = try await a.send(.live(LiveInvitation(kind: .heart))).id
+        let short = try await a.send(.touch(TouchBody(pattern: .single)), validity: .seconds(600)).id
+        let note = try await a.send(.note("later")).id
         world.clock.advance(by: .seconds(120))
         #expect(await a.flush() == 0)
         try await atA.wait(for: .notSent(id: invitation, reason: .expired))
@@ -341,7 +355,7 @@ import Testing
     @Test func theCallerMayChooseTheIdAndTheAnnouncement() async throws {
         let world = World()
         let a = world.engine(.a)
-        let id = try await a.send(.note("quiet"), notify: .silent, id: "11111111-2222-4333-8444-555555555555")
+        let id = try await a.send(.note("quiet"), notify: .silent, id: "11111111-2222-4333-8444-555555555555").id
         // The same intent runs twice.
         _ = try await a.send(.note("quiet"), notify: .silent, id: id)
         #expect(await a.flush() == 0)
@@ -448,7 +462,7 @@ import Testing
         let a = world.engine(.a)
         var atA = await Listener(a)
         await a.start()
-        let id = try await a.send(.note("patience"))
+        let id = try await a.send(.note("patience")).id
         try await atA.wait(for: .sent(id: id, seq: 1))
         #expect(world.clock.sleeps.contains(.seconds(17)))
         await a.stop()
@@ -518,7 +532,7 @@ import Testing
         var atA = await Listener(a)
         await a.start()
         #expect(try await atA.partnerEvent().body.noteText == "one")
-        let id = try await a.send(.note("two"))
+        let id = try await a.send(.note("two")).id
         #expect(try await atA.sentId() == id)
         #expect(atA.seen.contains { if case .storageFailed = $0 { true } else { false } })
         await a.stop()
@@ -550,7 +564,7 @@ import Testing
         var atA = await Listener(a)
         await a.start()
         try await atA.wait(for: .status(.online(.long)))
-        let id = try await a.send(.note("unlucky"))
+        let id = try await a.send(.note("unlucky")).id
         await world.server.waitUntil { $0.requests("POST /v1/events").count == 1 }
         while world.clock.sleeps.isEmpty { await Task.yield() }
         #expect(await world.server.events.isEmpty)
@@ -570,7 +584,7 @@ import Testing
         await a.stop()
         try await atA.wait(for: .status(.stopped))
         try await world.send([.note("while away")], from: .b)
-        let id = try await a.send(.note("also while away"))
+        let id = try await a.send(.note("also while away")).id
         #expect(await world.server.events.count == 1)
         await a.start()
         #expect(try await atA.partnerEvent().body.noteText == "while away")
@@ -613,7 +627,7 @@ import Testing
         #expect(try await listener.partnerEvent().body.noteText == "old key")
         try await listener.wait(for: .status(.needsKey(epoch: 2)))
         #expect(await watch.missingEpoch == 2)
-        let id = try await watch.send(.note("from the watch"))
+        let id = try await watch.send(.note("from the watch")).id
         #expect(await world.server.events.count == 2)
 
         await watch.update(keys: newKeys)
@@ -633,14 +647,52 @@ import Testing
         let world = World()
         await world.server.beginEpoch(2)
         let a = world.engine(.a)
-        let event = try await a.send(.note("sealed with the old key"))
-        try await a.share(.mood(CurrentMood(mood: .calm, at: 1)))
+        let event = try await a.send(.note("sealed with the old key")).id
+        let mood = StateBody.mood(CurrentMood(mood: .calm, at: 1))
+        try await a.share(mood)
         #expect(await a.flush() == 2)
         #expect(await a.missingEpoch == 2)
+        // One refusal is enough to know. Nothing else was tried.
+        #expect(await world.server.requests("POST").count == 1)
+        #expect(await world.server.requests("PUT").isEmpty)
         await a.update(keys: Fixture.keys(epoch: 2))
         #expect(await a.flush() == 0)
         #expect(await world.server.events.map(\.id) == [event])
-        #expect(await world.server.states["a-mood"]?.epoch == 2)
+        #expect(await world.server.events.map(\.epoch) == [2])
+        #expect(try await world.state(.mood, of: .a, keys: Fixture.keys(epoch: 2)) == mood)
+    }
+
+    @Test func aRunningEngineWaitsForTheNewKey() async throws {
+        let world = World()
+        let a = world.engine(.a)
+        var atA = await Listener(a)
+        await a.start()
+        try await atA.wait(for: .status(.online(.long)))
+        await world.server.beginEpoch(2)
+        let id = try await a.send(.note("sealed with the old key")).id
+        try await atA.wait(for: .status(.needsKey(epoch: 2)))
+        #expect(await a.unsentCount == 1)
+        // Another pairing in the meantime: this key is not the newest one either.
+        await world.server.beginEpoch(3)
+        await a.update(keys: Fixture.keys(epoch: 2))
+        try await atA.wait(for: .status(.needsKey(epoch: 3)))
+        await a.update(keys: Fixture.keys(epoch: 3))
+        #expect(try await atA.sentId() == id)
+        #expect(await world.server.events.map(\.epoch) == [3])
+        await a.stop()
+    }
+
+    /// A lost answer, and then a new pairing: the event is there already, whatever its epoch is.
+    @Test func anEventThatHasArrivedNeedsNoNewKey() async throws {
+        let world = World()
+        await world.server.fail("POST /v1/events", .lostAnswer)
+        let a = world.engine(.a)
+        let id = try await a.send(.note("just in time")).id
+        #expect(await a.flush() == 1)
+        await world.server.beginEpoch(2)
+        #expect(await a.flush() == 0)
+        #expect(await a.missingEpoch == nil)
+        #expect(await world.server.events.map(\.id) == [id])
     }
 
     @Test func theNewPhoneOfThePartnerCanReadWhatWasSharedBefore() async throws {
@@ -657,7 +709,7 @@ import Testing
 
         // The partner pairs a new phone, which has never seen the old key.
         await world.server.beginEpoch(2)
-        for clock in [world.clock, world.server.clock] { clock.advance(by: .seconds(60)) }
+        world.advance(by: .seconds(60))
         await a.update(keys: newKeys)
         await world.server.waitUntil { $0.states.values.filter { $0.epoch == 2 }.count == 2 }
         let result = try await world.engine(.b, keys: newKeys).catchUp()
@@ -685,34 +737,19 @@ import Testing
         #expect(await store.loadStates().count == 1)
 
         await world.server.beginEpoch(2)
-        for clock in [world.clock, world.server.clock] { clock.advance(by: .seconds(60)) }
+        world.advance(by: .seconds(60))
         let corrected = StateBody.shared(SharedDates(since: CalendarDay("2024-05-21")))
         try await world.share([corrected], from: .b, keys: newKeys)
 
-        let after = world.engine(.a, keys: newKeys, olderKeys: [Fixture.keys()], store: store)
         // Looking alone sends nothing.
-        _ = try await after.catchUp(.peek)
+        _ = try await world.engine(.a, keys: newKeys, olderKeys: [Fixture.keys()], store: store).catchUp(.peek)
         #expect(await world.server.requests("PUT").count == 2)
+        // This one has not heard of the new date yet, and seals the old one again.
+        let after = world.engine(.a, keys: newKeys, olderKeys: [Fixture.keys()], store: store)
         #expect(await after.unsentCount == 0)
-        await after.start()
-        await world.server.waitUntil { $0.requests("PUT").count == 3 }
         #expect(await after.flush() == 0)
-        let state = try #require(await world.server.states["shared"])
-        #expect(try newKeys.open(state) == corrected)
-        await after.stop()
-    }
-
-    @Test func aWatchThatStillHasTheOldKeyIsHelpedByThePhone() async throws {
-        let world = World()
-        let newKeys = Fixture.keys(epoch: 2)
-        await world.server.beginEpoch(2, takingOldOnes: true)
-        let phone = world.engine(.a, keys: newKeys, olderKeys: [Fixture.keys()])
-        await phone.start()
-        let mood = StateBody.mood(CurrentMood(mood: .excited, at: 5))
-        try await world.share([mood], from: .a)
-        await world.server.waitUntil { $0.states["a-mood"]?.epoch == 2 }
-        #expect(try newKeys.open(try #require(await world.server.states["a-mood"])) == mood)
-        await phone.stop()
+        #expect(await world.server.requests("PUT").count == 3)
+        #expect(try await world.state(.shared, of: .a, keys: newKeys) == corrected)
     }
 
     @Test func aNewPhoneReadsTheOlderHistoryWithOlderKeys() async throws {
@@ -822,8 +859,10 @@ private struct BrokenStore: SyncStore {
         #expect(await store.loadOutbox().count == 1)
         #expect(await store.loadStates().isEmpty)
         #expect(await world.server.requests("POST /v1/events").count == 3)
-        // Looking is not receiving: only the first event has a receipt.
-        #expect(await world.server.receipts.count == 1)
+        // Looking is not receiving, and it is not an open app either.
+        #expect(await world.server.receipts.isEmpty)
+        let requests = await world.server.requests("GET /v1/events")
+        #expect(requests.map { $0.query["peek"] } == [nil, "1", "1"])
         // The app still gets everything itself.
         #expect(try await app.catchUp().partnerEvents.count == 2)
     }

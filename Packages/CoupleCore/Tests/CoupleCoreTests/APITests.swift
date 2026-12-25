@@ -126,10 +126,34 @@ import Testing
         #expect(post.request.line == "POST /v1/events")
         #expect(post.answer.seq == 42)
 
+        let peek = try await request(answer: .ok(page)) { try await $0.peekEvents(after: 41) }
+        #expect(peek.request.line == "GET /v1/events?after=41&limit=50&peek=1")
+        #expect(peek.request.timeout == 15)
+        #expect(peek.answer.latest == 41)
+
         let receipts = try await request(answer: .init(status: 204, body: "")) {
             try await $0.postReceipts(ids: ["x"])
         }
         #expect(receipts.request.line == "POST /v1/receipts")
+    }
+
+    /// What a notification extension does when the event was too large for the push.
+    @Test func oneSingleEvent() async throws {
+        let box = try Fixture.keys().seal(CoupleEvent(at: 0, body: .note("large")), id: "e", from: .b)
+        let event = #"{"seq":42,"kind":"event","id":"e","sender":"b","epoch":1,"notify":"message","box":"\#(box)","at":1}"#
+        func answer(_ item: String) -> ScriptedTransport.Answer {
+            .ok(#"{"items":[\#(item)],"latest":99,"stateRev":0,"now":5}"#)
+        }
+        let result = try await request(answer: answer(event)) { try await $0.event(seq: 42) }
+        #expect(result.request.line == "GET /v1/events?after=41&limit=1&peek=1")
+        let sealed = try #require(result.answer)
+        #expect(try Fixture.keys().open(sealed).body == .note("large"))
+        // The server has forgotten it and answers with whatever comes next, or it is something else.
+        let receipt = #"{"seq":42,"kind":"receipt","eventId":"x","device":"phone","at":1}"#
+        for (item, seq) in [(event, 41), ("", 42), (receipt, 42)] as [(String, Int64)] {
+            let other = try await request(answer: answer(item)) { try await $0.event(seq: seq) }
+            #expect(other.answer == nil)
+        }
     }
 
     @Test func stateLiveAndLocation() async throws {
@@ -140,8 +164,8 @@ import Testing
         #expect(put.answer.rev == 3)
         let get = try await request(answer: .ok(#"{"rev":3,"slots":[]}"#)) { try await $0.state(since: 2) }
         #expect(get.request.line == "GET /v1/state?since=2")
-        let delete = try await request(answer: .init(status: 204, body: "")) { try await $0.deleteState(.location) }
-        #expect(delete.request.line == "DELETE /v1/state/location")
+        let delete = try await request(answer: .ok(#"{"rev":4}"#)) { try await $0.deleteState(.location, at: 77) }
+        #expect(delete.request.line == "DELETE /v1/state/location?at=77")
 
         let send = try await request(answer: .init(status: 204, body: "")) {
             try await $0.postLive(session: "s", PostLiveRequest(n: 1, epoch: 1, box: "b"))
@@ -201,6 +225,8 @@ import Testing
         (403, "forbidden", .forbidden("forbidden: text"), .never),
         (404, "not_found", .notFound("not_found: text"), .never),
         (409, "conflict", .conflict("conflict: text"), .never),
+        (409, "stale_epoch", .staleEpoch, .renewKey),
+        (409, "stale_settings", .staleSettings, .renewSettings),
         (410, "unpaired", .unpaired, .wipe),
         // A proxy that says "gone" must never delete the memories of two people.
         (410, "", .unexpected(status: 410), .backoff),
@@ -209,6 +235,7 @@ import Testing
         (401, "", .unexpected(status: 401), .backoff),
         (403, "", .unexpected(status: 403), .backoff),
         (404, "", .unexpected(status: 404), .backoff),
+        (409, "", .unexpected(status: 409), .backoff),
         (413, "", .unexpected(status: 413), .backoff),
         (413, "too_large", .tooLarge, .never),
         (429, "rate_limited", .rateLimited(retryAfter: nil), .backoff),

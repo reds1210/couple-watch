@@ -4,7 +4,7 @@ import Foundation
 
 /// The server of section 5 in memory, as far as `SyncEngine` and `LiveChannel` need it.
 ///
-/// It really waits during a long poll, creates receipts and never looks into a box.
+/// It really waits during a long poll, creates receipts, checks epochs and sharing settings, and never looks into a box.
 actor FakeServer: HTTPTransport {
     enum Fault: Sendable {
         /// The request is on its way until `release()`.
@@ -31,14 +31,17 @@ actor FakeServer: HTTPTransport {
     private(set) var requests: [HTTPRequest] = []
     private(set) var log: [LogItem] = []
     private(set) var states: [String: SealedState] = [:]
+    /// Every version that was ever stored, and therefore everything that the partner could have seen.
+    private(set) var history: [SealedState] = []
+    /// The `later` of each event.
+    private(set) var delays: [String: Timestamp] = [:]
     private(set) var epoch = 1
-    private var stateRev: Int64 = 0
+    /// When each device last had the app open.
+    private var lastOpened: [Device: Timestamp] = [:]
     private var acknowledged: Set<String> = []
     private var live: [String: [SealedLiveItem]] = [:]
     private var liveCursor: Int64 = 0
     private var isDeleted = false
-    /// Whether it accepts writes under an epoch from before the last pairing.
-    private var takesOldEpochs = false
     private var isReleased = false
     private var faults: [PlannedFault] = []
     private var polls: [String: Int] = [:]
@@ -79,9 +82,8 @@ actor FakeServer: HTTPTransport {
     }
 
     /// A new pairing was completed.
-    func beginEpoch(_ epoch: Int, takingOldOnes: Bool = false) {
+    func beginEpoch(_ epoch: Int) {
         self.epoch = epoch
-        takesOldEpochs = takingOldOnes
     }
 
     /// Puts an entry into the log that no honest client would send.
@@ -170,7 +172,11 @@ actor FakeServer: HTTPTransport {
         let body = request.body ?? Data()
         switch (request.method, path[0]) {
         case (.get, "couple"):
-            return try Self.ok(CoupleInfo(member: device.member, epoch: epoch, paired: true, partnerDevices: [], now: now))
+            let partnerDevices = DeviceKind.allCases.map { kind in
+                CoupleInfo.Device(kind: kind, lastSeenAt: lastOpened[Device(member: device.member.partner, kind: kind)])
+            }
+            return try Self.ok(
+                CoupleInfo(member: device.member, epoch: epoch, paired: true, partnerDevices: partnerDevices, now: now))
         case (.post, "events"):
             return try post(WireJSON.decode(PostEventRequest.self, from: body), from: device)
         case (.get, "events"):
@@ -179,11 +185,19 @@ actor FakeServer: HTTPTransport {
             return try put(Slot(rawValue: path[1])!, WireJSON.decode(PutStateRequest.self, from: body), from: device)
         case (.get, "state"):
             let since = Int64(request.query["since"]!)!
-            return try Self.ok(StatePage(rev: stateRev, slots: states.values.filter { $0.rev > since }))
+            return try Self.ok(
+                StatePage(
+                    rev: stateRev(for: device.member), slots: visibleStates(for: device.member).filter { $0.rev > since }))
         case (.delete, "state"):
-            return try delete(Slot(rawValue: path[1])!, from: device)
+            guard let at = request.query["at"].flatMap({ Int64($0) }) else { return Self.failure(400, "bad_request") }
+            return try store(
+                SealedState(
+                    sender: device.member, slot: Slot(rawValue: path[1])!, rev: 0, epoch: epoch, at: Timestamp(at),
+                    box: nil))
         case (.post, "live"):
+            lastOpened[device] = now
             let message = try WireJSON.decode(PostLiveRequest.self, from: body)
+            if let refusal = refusal(of: message.epoch) { return refusal }
             insertLive(
                 SealedLiveItem(
                     cursor: 0, sender: device.member, n: message.n, epoch: message.epoch, box: message.box, at: now),
@@ -204,7 +218,9 @@ actor FakeServer: HTTPTransport {
         if let known = events.first(where: { $0.id == request.id }) {
             return try Self.ok(PostEventResponse(seq: known.seq))
         }
-        guard isValid(request.epoch) else { return Self.failure(400, "bad_request") }
+        if let refusal = refusal(of: request.epoch) { return refusal }
+        if let later = request.later, later - now > WireLimits.maximumDelay { return Self.failure(400, "bad_request") }
+        delays[request.id] = request.later
         let event = SealedEvent(
             seq: nextSeq, id: request.id, sender: device.member, epoch: request.epoch, notify: request.notify,
             box: request.box, at: now)
@@ -215,50 +231,68 @@ actor FakeServer: HTTPTransport {
 
     private func poll(_ query: [String: String], from device: Device) async throws -> HTTPResponse {
         let after = Int64(query["after"]!)!
-        for event in events where event.seq <= after && event.sender != device.member {
-            guard acknowledged.insert(event.id).inserted else { continue }
-            log.append(.receipt(Receipt(seq: nextSeq, eventId: event.id, device: device.kind, at: now)))
-            signalChange()
+        let member = device.member
+        // Whoever only looks has not received anything, does not wait and does not count as an open app.
+        if query["peek"] != "1" {
+            lastOpened[device] = now
+            for event in events where event.seq <= after && event.sender != member {
+                guard acknowledged.insert(event.id).inserted else { continue }
+                log.append(.receipt(Receipt(seq: nextSeq, eventId: event.id, device: device.kind, at: now)))
+                signalChange()
+            }
+            let knownRev = query["stateRev"].flatMap { Int64($0) }
+            try await wait(query, name: "events \(device)") {
+                $0.nextSeq > after + 1 || (knownRev != nil && knownRev != $0.stateRev(for: member))
+            }
+            guard !isDeleted else { return Self.failure(410, "unpaired") }
         }
-        let knownRev = query["stateRev"].flatMap { Int64($0) }
-        try await wait(query, name: "events \(device)") {
-            $0.nextSeq > after + 1 || (knownRev != nil && knownRev != $0.stateRev)
-        }
-        guard !isDeleted else { return Self.failure(410, "unpaired") }
         let items = log.filter { $0.seq > after }.prefix(Int(query["limit"]!)!)
-        return try Self.ok(EventsPage(items: Array(items), latest: nextSeq - 1, stateRev: stateRev, now: now))
+        return try Self.ok(
+            EventsPage(items: Array(items), latest: nextSeq - 1, stateRev: stateRev(for: member), now: now))
     }
 
-    private func isValid(_ epoch: Int) -> Bool {
-        epoch == self.epoch || takesOldEpochs && epoch < self.epoch
-    }
-
-    /// The time of the deletion stays, so that an older value cannot come back.
-    private func delete(_ slot: Slot, from device: Device) throws -> HTTPResponse {
-        stateRev += 1
-        var state = SealedState(sender: device.member, slot: slot, rev: stateRev, epoch: epoch, at: now, box: nil)
-        if let known = states[state.storageKey] { state.at = max(now, known.at + 1) }
-        states[state.storageKey] = state
-        signalChange()
-        return try Self.ok(PutStateResponse(rev: stateRev))
+    /// Content must be encrypted with the current key.
+    private func refusal(of epoch: Int) -> HTTPResponse? {
+        guard epoch != self.epoch else { return nil }
+        return epoch < self.epoch ? Self.failure(409, "stale_epoch") : Self.failure(400, "bad_request")
     }
 
     private func put(_ slot: Slot, _ request: PutStateRequest, from device: Device) throws -> HTTPResponse {
-        guard isValid(request.epoch) else { return Self.failure(400, "bad_request") }
-        var state = SealedState(
-            sender: device.member, slot: slot, rev: 0, epoch: request.epoch, at: min(request.at, now + 60_000),
-            box: request.box)
-        if let known = states[state.storageKey], known.at > state.at {
-            return try Self.ok(PutStateResponse(rev: stateRev))
+        if let refusal = refusal(of: request.epoch) { return refusal }
+        if [.health, .trend, .location, .cycle].contains(slot) {
+            guard let used = request.settings else { return Self.failure(400, "bad_request") }
+            guard let settings = states["\(device.member.rawValue)-settings"], !settings.isDeleted, settings.at <= used
+            else { return Self.failure(409, "stale_settings") }
         }
-        stateRev += 1
-        state.rev = stateRev
-        states[state.storageKey] = state
-        signalChange()
-        return try Self.ok(PutStateResponse(rev: stateRev))
+        return try store(
+            SealedState(
+                sender: device.member, slot: slot, rev: 0, epoch: request.epoch, at: request.at, box: request.box))
+    }
+
+    /// Stores a value, or the time of its deletion, unless there is a later one already.
+    private func store(_ state: SealedState) throws -> HTTPResponse {
+        var state = state
+        state.at = min(state.at, now + 60_000)
+        if states[state.storageKey].map({ $0.at <= state.at }) ?? true {
+            state.rev = Int64(history.count) + 1
+            states[state.storageKey] = state
+            history.append(state)
+            signalChange()
+        }
+        return try Self.ok(PutStateResponse(rev: stateRev(for: state.sender)))
+    }
+
+    /// Nobody gets to know what the partner has switched off.
+    private func visibleStates(for member: Member) -> [SealedState] {
+        states.values.filter { $0.slot != .settings || $0.sender == member }
+    }
+
+    private func stateRev(for member: Member) -> Int64 {
+        visibleStates(for: member).map(\.rev).max() ?? 0
     }
 
     private func pollLive(_ session: String, _ query: [String: String], from device: Device) async throws -> HTTPResponse {
+        lastOpened[device] = now
         let after = Int64(query["after"]!)!
         func newItems(_ server: isolated FakeServer) -> [SealedLiveItem] {
             // A cursor from before a restart means nothing any more.
