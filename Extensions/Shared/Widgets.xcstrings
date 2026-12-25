@@ -1,0 +1,150 @@
+{
+  "sourceLanguage" : "zh-Hant",
+  "strings" : {
+    "beatsPerMinute" : {
+      "comment" : "Unit of the heart rate",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BPM"
+          }
+        }
+      }
+    },
+    "inlineHeartRate" : {
+      "comment" : "Heart rate and measurement time on one line",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(bpm)lld BPM・%2$(time)@"
+          }
+        }
+      }
+    },
+    "lastTouch" : {
+      "comment" : "When the last touch was sent or received",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次觸碰 %(time)@"
+          }
+        }
+      }
+    },
+    "measuredAt" : {
+      "comment" : "When the heart rate was measured",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%(time)@ 量測"
+          }
+        }
+      }
+    },
+    "moodCalm" : {
+      "comment" : "A mood",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "平靜"
+          }
+        }
+      }
+    },
+    "noTouchYet" : {
+      "comment" : "No touch has been sent yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有觸碰"
+          }
+        }
+      }
+    },
+    "partnerName" : {
+      "comment" : "Stands in for the partner's nickname",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一半"
+          }
+        }
+      }
+    },
+    "partnerWidgetDescription" : {
+      "comment" : "Description of the status widget in the widget gallery",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看另一半最近的心率、心情和上次觸碰。"
+          }
+        }
+      }
+    },
+    "partnerWidgetName" : {
+      "comment" : "Name of the status widget in the widget gallery",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一半的狀態"
+          }
+        }
+      }
+    },
+    "touchButton" : {
+      "comment" : "Button that sends a touch",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "碰一下"
+          }
+        }
+      }
+    },
+    "touchIntentDescription" : {
+      "comment" : "Description of the action, the Smart Stack widget and the control",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓另一半的手腕輕輕震動。"
+          }
+        }
+      }
+    },
+    "touchIntentTitle" : {
+      "comment" : "Name of the action, the Smart Stack widget and the control",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "碰一下另一半"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
