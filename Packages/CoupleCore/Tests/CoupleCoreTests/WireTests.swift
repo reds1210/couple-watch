@@ -3,8 +3,12 @@ import Testing
 
 @testable import CoupleCore
 
-private func decode<Value: Decodable>(_ type: Value.Type = Value.self, _ json: String) throws -> Value {
+private func decode<Value: Decodable>(_ type: Value.Type, _ json: String) throws -> Value {
     try WireJSON.decode(type, from: Data(json.utf8))
+}
+
+private func decode<Value: Decodable>(_ json: String) throws -> Value {
+    try decode(Value.self, json)
 }
 
 /// The JSON text with sorted keys.

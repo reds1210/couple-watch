@@ -77,6 +77,7 @@ public struct TouchRecorder: Sendable, Hashable {
 
     /// Adds a tap. The time may count from anywhere, for example from the start of the device.
     /// Returns false when the pattern is full and the tap was not taken.
+    @discardableResult
     public mutating func tap(at time: Milliseconds) -> Bool {
         guard !isFull(at: time) else { return false }
         taps.append(time)
