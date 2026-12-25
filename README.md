@@ -9,6 +9,7 @@
 - `Packages/CoupleKit`：HealthKit、定位、WatchConnectivity、網路
 - `server/`：Cloudflare Workers 後端，只轉送密文
 - `tools/fake-partner`：在電腦上扮演另一半的測試程式
+- `docs/features.md`：第一版功能與感應器資料
 - `docs/protocol.md`：通訊協定，所有程式以它為準
 - `docs/core-guide.md`：App 使用核心邏輯時要遵守的規則
 - `docs/design.md`、`docs/design/`、`tools/design/`：畫面設計的草案、圖片與產生工具（尚未定案）
