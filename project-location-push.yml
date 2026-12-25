@@ -1,0 +1,11 @@
+# Embeds the location push extension, included by project.yml unless LOCATION_PUSH=false.
+#
+# Apple has to grant the location push entitlement to the account first. Until then no provisioning profile contains
+# it, and a build that asks for it cannot be signed. With LOCATION_PUSH=false everything else can already be tested.
+targets:
+  Couple:
+    dependencies:
+      - target: CoupleLocation
+    entitlements:
+      properties:
+        com.apple.developer.location.push: true

@@ -1,0 +1,44 @@
+name: testflight
+
+# Archives, signs and uploads a build. Started by hand only. Setup: docs/testflight-setup.md
+on:
+  workflow_dispatch:
+    inputs:
+      location_push:
+        description: Include the location push extension (only after Apple has granted the capability)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+
+jobs:
+  upload:
+    name: Archive and upload
+    runs-on: xcode-27
+    environment: testflight
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Nothing from this job is kept as an artifact: archives contain the team id and the name of the account owner.
+      - name: Archive, sign and upload
+        run: scripts/testflight.sh
+        env:
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          DEVELOPMENT_TEAM: ${{ secrets.DEVELOPMENT_TEAM }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          DISTRIBUTION_P12_BASE64: ${{ secrets.DISTRIBUTION_P12_BASE64 }}
+          DISTRIBUTION_P12_PASSWORD: ${{ secrets.DISTRIBUTION_P12_PASSWORD }}
+          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+          LOCATION_PUSH: ${{ inputs.location_push }}

@@ -1,0 +1,89 @@
+name: app
+
+on:
+  push:
+    paths:
+      - "project.yml"
+      - "project-*.yml"
+      - "Apps/**"
+      - "Extensions/**"
+      - "Packages/CoupleCore/**"
+      - "Packages/CoupleKit/**"
+      - "scripts/**"
+      - ".github/workflows/app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The image selects Xcode 27.1 by default.
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+  # "-end" shows the end of a screen that is longer than the display.
+  WATCH_SCREENS: >-
+    home widgets widgets-end notification probe probe-end probe-heart probe-heart-end probe-haptics probe-haptics-end
+    probe-haptic-types probe-network probe-network-end probe-wakes probe-health probe-health-end probe-push probe-log
+  PHONE_SCREENS: home widgets probe probe-log probe-tokens probe-location probe-locked probe-network
+
+jobs:
+  simulator:
+    name: Simulator build and screenshots
+    runs-on: xcode-27
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Generate the project
+        run: scripts/generate-project.sh
+      - name: Build for simulators
+        id: build
+        run: scripts/build.sh simulator
+      # A booted simulator slows this runner down a lot, so nothing is compiled from here on and only one
+      # simulator runs at a time.
+      - name: Take screenshots
+        id: screenshots
+        timeout-minutes: 45
+        run: scripts/screenshot-all.sh
+      - name: Upload screenshots
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: build/screenshots/*.png
+          if-no-files-found: warn
+      - name: Upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-simulator
+          path: build/logs/*
+          retention-days: 7
+
+  device:
+    name: Unsigned device build
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Generate the project
+        run: scripts/generate-project.sh
+      - name: Build for devices
+        run: scripts/build.sh device
+      - name: Check the bundle layout
+        run: scripts/check-bundle.sh build/DerivedData/Build/Products/Release-iphoneos/Couple.app
+      - name: Test CoupleKit
+        run: swift test --package-path Packages/CoupleKit
+      - name: Upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs-device
+          path: build/logs/*.log
+          retention-days: 7

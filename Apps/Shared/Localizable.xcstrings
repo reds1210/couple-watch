@@ -1,0 +1,222 @@
+{
+  "sourceLanguage" : "zh-Hant",
+  "strings" : {
+    "developerSection" : {
+      "comment" : "Header of the section with developer tools",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開發者"
+          }
+        }
+      }
+    },
+    "galleryCircular" : {
+      "comment" : "Complication shape in the gallery",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圓形"
+          }
+        }
+      }
+    },
+    "galleryCorner" : {
+      "comment" : "Complication shape in the gallery",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "角落"
+          }
+        }
+      }
+    },
+    "galleryInline" : {
+      "comment" : "Complication shape in the gallery",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "單行"
+          }
+        }
+      }
+    },
+    "galleryMedium" : {
+      "comment" : "Widget size in the gallery",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主畫面中型"
+          }
+        }
+      }
+    },
+    "galleryRectangular" : {
+      "comment" : "Complication shape in the gallery",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長方形"
+          }
+        }
+      }
+    },
+    "gallerySmall" : {
+      "comment" : "Widget size in the gallery",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主畫面小型"
+          }
+        }
+      }
+    },
+    "galleryTitle" : {
+      "comment" : "Title of the screen that shows all widgets with sample data",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小工具預覽"
+          }
+        }
+      }
+    },
+    "galleryTouch" : {
+      "comment" : "Smart Stack widget in the gallery",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "智慧型堆疊"
+          }
+        }
+      }
+    },
+    "homeTitle" : {
+      "comment" : "Title of the iPhone home screen",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我們"
+          }
+        }
+      }
+    },
+    "push.message.body" : {
+      "comment" : "Generic push body, replaced after decryption",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開來看看"
+          }
+        }
+      }
+    },
+    "push.message.title" : {
+      "comment" : "Generic push title, replaced after decryption",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一半傳來訊息"
+          }
+        }
+      }
+    },
+    "push.touch.body" : {
+      "comment" : "Generic push body, replaced after decryption",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打開來感受一下"
+          }
+        }
+      }
+    },
+    "push.touch.title" : {
+      "comment" : "Generic push title, replaced after decryption",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一半碰了你一下"
+          }
+        }
+      }
+    },
+    "push.urgent.body" : {
+      "comment" : "Generic push body of an urgent event, replaced after decryption",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請打開 App 查看"
+          }
+        }
+      }
+    },
+    "push.urgent.title" : {
+      "comment" : "Generic push title of an urgent event, replaced after decryption",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另一半需要你注意"
+          }
+        }
+      }
+    },
+    "sampleDataNotice" : {
+      "comment" : "Shown on placeholder screens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前顯示的是範例資料"
+          }
+        }
+      }
+    },
+    "unknownScreen" : {
+      "comment" : "Shown when the screenshot script asks for a screen that does not exist",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到這個畫面"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
