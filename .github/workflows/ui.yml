@@ -28,7 +28,7 @@ env:
 jobs:
   render:
     name: Test and render on macOS
-    # Does not need the 27 SDKs. Runners with this image start at once, those with Xcode 27 are often sold out.
+    # Does not need the 27 SDKs, and runners with Xcode 27 are hard to get. Pictures should not have to wait for one.
     runs-on: macos-26
     timeout-minutes: 30
     steps:

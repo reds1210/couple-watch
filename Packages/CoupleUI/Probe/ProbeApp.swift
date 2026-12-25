@@ -26,6 +26,14 @@ struct ProbeRoot: View {
             switch screen {
             case "numbers": NumbersProof()
             case "type": TypeProbe()
+            case "small": SmallDialProof()
+            case "buttons": ScrollViewReader { reader in
+                ScrollView { Specimen().id("specimen") }.onAppear { reader.scrollTo("specimen", anchor: .bottom) }
+            }
+            case "styles": ScrollView { Specimen() }
+            case "numbers-xxxl": NumbersProof().dynamicTypeSize(.xxxLarge)
+            case "numbers-ax2": NumbersProof().dynamicTypeSize(.accessibility2)
+            case "partner-ax2": PartnerProof().dynamicTypeSize(.accessibility2)
             default: PartnerProof()
             }
         }

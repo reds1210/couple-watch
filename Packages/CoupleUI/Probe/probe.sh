@@ -74,8 +74,5 @@ run() {
   xcrun simctl delete "$udid"
 }
 
-run "Apple Watch Series 11 (46mm)" watch-46 type partner numbers
-run "Apple Watch Series 11 (42mm)" watch-42 type partner numbers
-run "Apple Watch SE 3 (44mm)" watch-44 type partner
-run "Apple Watch SE 3 (40mm)" watch-40 type partner
-run "Apple Watch Ultra 3 (49mm)" watch-49 type partner
+run "Apple Watch Series 11 (46mm)" watch-46 partner numbers small styles buttons numbers-xxxl numbers-ax2 partner-ax2
+run "Apple Watch Series 11 (42mm)" watch-42 partner numbers numbers-xxxl
