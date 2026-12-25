@@ -1,16 +1,36 @@
 /** HTTP for docs/protocol.md, section 5, including what a client has to do about each error. */
 
+const REFUSALS = [
+  "bad_request",
+  "unauthorized",
+  "forbidden",
+  "not_found",
+  "conflict",
+  "stale_epoch",
+  "stale_settings",
+  "unpaired",
+  "too_large",
+] as const;
+export type Refusal = (typeof REFUSALS)[number];
+
 export class ApiError extends Error {
   override readonly name = "ApiError";
   readonly status: number;
-  readonly code: string;
+  /**
+   * Set when it is really the server that refuses, so that the same request would get the same answer again. A 4xx
+   * without one of these codes comes from something on the way, or from a wrong address, and counts as a bad connection.
+   */
+  readonly refusal: Refusal | undefined;
 
   constructor(status: number, code: string, message: string) {
     super(`${status} ${code}: ${message}`);
     this.status = status;
-    this.code = code;
+    this.refusal = status < 500 ? REFUSALS.find((known) => known === code) : undefined;
   }
 }
+
+export const isRefusal = (error: unknown, refusal?: Refusal): boolean =>
+  error instanceof ApiError && error.refusal !== undefined && (refusal === undefined || error.refusal === refusal);
 
 export interface RequestOptions {
   token?: string;
@@ -52,14 +72,10 @@ export class Api {
       try {
         const response = await this.send(method, path, options);
         if (response.ok) return (await read(response)) as T;
-        const error = await toError(response);
-        // Everything else is final: sending it again would get the same answer.
-        if (error.status !== 429 && error.status < 500) throw error;
-        if (attempt >= attempts) throw error;
-        if (error.status === 429) retryAfterMs = 1000 * Number(response.headers.get("retry-after") ?? 1);
+        if (response.status === 429) retryAfterMs = 1000 * Number(response.headers.get("retry-after") ?? 1);
+        throw await toError(response);
       } catch (error) {
-        const final = error instanceof ApiError && error.status !== 429 && error.status < 500;
-        if (final || signal?.aborted || attempt >= attempts) throw error;
+        if (isRefusal(error) || signal?.aborted || attempt >= attempts) throw error;
       }
       await sleep(retryAfterMs, signal);
     }

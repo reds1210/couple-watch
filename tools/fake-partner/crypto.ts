@@ -69,20 +69,23 @@ const suite = new CipherSuite({ kem: new DhkemX25519HkdfSha256(), kdf: new HkdfS
 const PAIRING_INFO = utf8("couple/v1/pair");
 const ENC_BYTES = 32;
 
-/** What the link contains; `secret` and `publicKey` never go to a server. */
+/** What the link contains; nothing but `inviteId` ever goes to a server. */
 export interface Invitation {
   inviteId: string;
   publicKey: string;
   secret: string;
+  /** What the inviter is called, only for display. */
+  name?: string;
 }
 
-export function formatLink({ inviteId, publicKey, secret }: Invitation): string {
-  return `couple://invite#v=1&i=${inviteId}&k=${publicKey}&s=${secret}`;
+export function formatLink({ inviteId, publicKey, secret, name }: Invitation): string {
+  return `couple://invite#v=1&i=${inviteId}&k=${publicKey}&s=${secret}${name ? `&n=${encodeURIComponent(name)}` : ""}`;
 }
 
 export function parseLink(link: string): Invitation {
   const [address, fragment = ""] = link.trim().split("#", 2);
-  const fields = new URLSearchParams(fragment);
+  // A plus sign is not a space here, unlike in a form.
+  const fields = new URLSearchParams(fragment.replaceAll("+", "%2B"));
   const [inviteId, publicKey, secret] = ["i", "k", "s"].map((name) => fields.get(name) ?? "") as [string, string, string];
   const complete =
     address === "couple://invite" &&
@@ -90,7 +93,7 @@ export function parseLink(link: string): Invitation {
     /^[\w-]{22}\.[\w-]{22}$/.test(inviteId) &&
     [publicKey, secret].every((part) => /^[\w-]{43}$/.test(part));
   if (!complete) throw new Error("這不是完整的邀請連結。連結裡有 # 和 &，貼到終端機時要用引號包起來。");
-  return { inviteId, publicKey, secret };
+  return { inviteId, publicKey, secret, name: fields.get("n") || undefined };
 }
 
 export async function createInviteKeys(): Promise<{ privateKey: CryptoKey; publicKey: string; secret: string }> {

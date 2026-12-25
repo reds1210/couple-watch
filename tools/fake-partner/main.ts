@@ -3,11 +3,12 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { ApiError } from "./api.ts";
-import { randomBytes, toBase64url } from "./crypto.ts";
-import { Partner, PairingError, type EventType, type News, type Profile } from "./partner.ts";
+import { ApiError, isRefusal } from "./api.ts";
+import { parseLink, randomBytes, toBase64url } from "./crypto.ts";
+import { Partner, PairingError, type EventType, type LiveChannel, type News, type Profile } from "./partner.ts";
 import { MOODS, STATES, TOUCH, alert, arrive, beat, doodle, heartRate, loudness, silence, type Mood, type Slot } from "./samples.ts";
 import { selftest } from "./selftest.ts";
+import { SHAREABLE, isGuarded } from "./sharing.ts";
 import { checkVectors } from "./vectors.ts";
 
 const HELP = `假裝是另一半的測試工具。所有內容都是編出來的，並照 docs/protocol.md 加密。
@@ -15,7 +16,8 @@ const HELP = `假裝是另一半的測試工具。所有內容都是編出來的
 用法（在 tools/fake-partner 裡）：node main.ts <指令> [選項]
 
 配對
-  create [--replace]            建立一對，印出邀請連結並等對方加入；
+  create [--replace] [--name 小滿]
+                                建立一對，印出邀請連結並等對方加入；
                                 --replace 是邀請對方的新手機（對方沒有鑰匙圈備份時）
   join "<連結>"                 用連結加入，連結要用引號包起來
   unpair                        解除配對，刪除伺服器上的全部資料
@@ -23,17 +25,24 @@ const HELP = `假裝是另一半的測試工具。所有內容都是編出來的
 傳送
   touch [--pattern 0,180,900] [--re <事件 id>]
   mood [心情] [文字]            ${Object.keys(MOODS).join("、")}
-  health                        今天的健康數字與 7 天趨勢
-  heart [--bpm 72] [--seconds 60] [--session <id>]
-                                即時心率，每 5 秒一筆；--session 是加入對方開的通道
   send <doodle|voice|beat|arrive|alert>
                                 voice 預設是無聲的，可用 --file 錄音.m4a --ms 5300 換成真的錄音
+                                以上都可以加 --later <分鐘>：對方的安靜時段還剩多久（可用小數），
+                                時間到了才合併成一則通知
+  health                        今天的健康數字與 7 天趨勢，只送有分享的項目
+  share [all|none|項目...]      改成只分享這些項目，關掉的立刻從伺服器消失；不給項目就只看目前的設定
+                                ${SHAREABLE.join("、")}
   state [欄位...]               預設全部：${Object.keys(STATES).join("、")}
                                 可用 --name、--tz、--lat、--lon 指定內容
 
+一起
+  heart [--bpm 72] [--seconds 60]
+                                邀請對方，等對方加入後每 5 秒送一筆即時心率
+  answer <join|later> <session> 回應對方的邀請：加入，或現在不方便
+
 接收
-  listen [--seconds 60] [--reply]
-                                印出解密後的事件與狀態；--reply 會自動回碰
+  listen [--seconds 60] [--reply] [--answer join|later]
+                                印出解密後的事件與狀態；--reply 會自動回碰，--answer 會自動回應邀請
 
 檢查
   vectors                       用 docs/test-vectors/v1.json 檢查加密
@@ -55,7 +64,8 @@ const { values: options, positionals } = parseArgs({
     re: { type: "string" },
     bpm: { type: "string", default: "72" },
     seconds: { type: "string" },
-    session: { type: "string" },
+    later: { type: "string" },
+    answer: { type: "string" },
     file: { type: "string" },
     ms: { type: "string" },
     name: { type: "string", default: "小滿" },
@@ -77,10 +87,13 @@ function numberOf(name: string, value: string): number {
   return number;
 }
 
-function oneOf<T extends string>(name: string, value: string | undefined, known: Record<T, unknown>): T {
-  if (value === undefined || !Object.hasOwn(known, value)) throw new UsageError(`${name} 要是其中一個：${Object.keys(known).join("、")}`);
-  return value as T;
+function oneOf<T extends string>(name: string, value: string | undefined, known: readonly T[]): T {
+  const found = known.find((candidate) => candidate === value);
+  if (found === undefined) throw new UsageError(`${name} 要是其中一個：${known.join("、")}`);
+  return found;
 }
+
+const keysOf = <T extends object>(object: T) => Object.keys(object) as (keyof T & string)[];
 
 // --- what is kept between two runs ----------------------------------------------------------------------------------
 
@@ -124,7 +137,8 @@ function paired(): Partner {
 
 // --- output ---------------------------------------------------------------------------------------------------------
 
-const say = (text: string) => console.log(`${new Date().toLocaleTimeString("zh-TW", { hour12: false })}  ${text}`);
+const clock = (time: number) => new Date(time).toLocaleTimeString("zh-TW", { hour12: false });
+const say = (text: string) => console.log(`${clock(Date.now())}  ${text}`);
 const contentOf = (content: unknown) => (content === undefined ? "無法解密" : JSON.stringify(content));
 
 /** Aborts on Ctrl+C or after `--seconds`, whichever comes first. */
@@ -145,13 +159,13 @@ const pause = (ms: number, signal: AbortSignal) =>
 // --- commands -------------------------------------------------------------------------------------------------------
 
 async function create(): Promise<void> {
-  const { server, replace } = options;
+  const { server, replace, name } = options;
   if (!replace) requireUnused();
   const partner = replace ? paired() : await Partner.createCouple(server, options["signup-code"]);
   const signal = untilStopped();
   try {
-    const { link, expiresAt, finish } = await partner.invite({ replace });
-    console.log(`邀請連結（${new Date(expiresAt).toLocaleTimeString("zh-TW", { hour12: false })} 前有效，只能用一次）：\n\n${link}\n\n等待對方加入……`);
+    const { link, expiresAt, finish } = await partner.invite({ replace, name });
+    console.log(`邀請連結（${clock(expiresAt)} 前有效，只能用一次）：\n\n${link}\n\n等待對方加入……`);
     const code = await finish(signal);
     save(partner.profile);
     say(`配對完成。確認碼 ${code}，兩邊要一樣。`);
@@ -168,7 +182,9 @@ async function join(): Promise<void> {
   const link = args[0];
   if (!link) throw new UsageError("要給邀請連結，並用引號包起來");
   const signal = untilStopped();
-  say("已送出，等待對方確認……");
+  // The name comes from outside and must not be able to control the terminal.
+  const name = parseLink(link).name?.replace(/\p{C}/gu, "");
+  say(`${name ? `${name}邀請你。` : ""}已送出，等待對方確認……`);
   const { partner, code } = await Partner.join(options.server, link, signal);
   save(partner.profile);
   say(`配對完成。確認碼 ${code}，兩邊要一樣。`);
@@ -180,15 +196,17 @@ async function unpair(): Promise<void> {
     await partner.unpair();
     say("已解除配對，伺服器上的資料全部刪除。");
   } catch (error) {
-    if (!(error instanceof ApiError && (error.status === 401 || error.status === 410))) throw error;
+    if (!isRefusal(error, "unauthorized") && !isRefusal(error, "unpaired")) throw error;
     say("伺服器上已經沒有這一對。");
   }
   forget();
 }
 
 async function send(type: EventType, body: object): Promise<void> {
-  const { id, seq } = await paired().send(type, body);
-  say(`已送出 ${type} #${seq}（${id}）`);
+  const later = options.later === undefined ? undefined : Date.now() + Math.round(numberOf("--later", options.later) * 60_000);
+  const { id, seq } = await paired().send(type, body, { later });
+  const waits = later !== undefined && type !== "alert"; // Urgent events wait for nothing.
+  say(`已送出 ${type} #${seq}（${id}）${waits ? `，${clock(later)} 還沒看到才通知` : ""}`);
 }
 
 async function touch(): Promise<void> {
@@ -198,7 +216,7 @@ async function touch(): Promise<void> {
 }
 
 async function mood(): Promise<void> {
-  const m = oneOf<Mood>("心情", args[0] ?? "calm", MOODS);
+  const m = oneOf("心情", args[0] ?? "calm", keysOf(MOODS));
   const text = args.slice(1).join(" ");
   if ([...text].length > 60) throw new UsageError("文字最多 60 個字");
   await send("mood", { m, ...(text ? { t: text } : {}) });
@@ -206,9 +224,9 @@ async function mood(): Promise<void> {
 }
 
 async function sendSample(): Promise<void> {
-  const samples: Record<string, () => object | Promise<object>> = { doodle, voice, beat: () => beat(numberOf("--bpm", options.bpm)), arrive, alert: () => alert(Date.now()) };
-  const type = oneOf("類型", args[0], samples);
-  await send(type as EventType, await samples[type]!());
+  const samples = { doodle, voice, beat: () => beat(numberOf("--bpm", options.bpm)), arrive, alert: () => alert(Date.now()) };
+  const type = oneOf("類型", args[0], keysOf(samples));
+  await send(type, await samples[type]());
 }
 
 async function voice(): Promise<object> {
@@ -223,41 +241,123 @@ async function putStates(slots: Slot[], mood: Mood = "calm"): Promise<void> {
   const partner = paired();
   const { name, tz } = options;
   const [lat, lon] = [numberOf("--lat", options.lat), numberOf("--lon", options.lon)];
+  if (slots.some(isGuarded) && !(await partner.settings())) {
+    await partner.share(SHAREABLE);
+    say("還沒有選過要分享什麼，先全部打開");
+  }
   for (const slot of slots) {
-    const content = STATES[slot]({ now: Date.now(), name, tz, lat, lon, mood });
-    await partner.putState(slot, content);
-    say(`已更新 ${slot} ${JSON.stringify(content)}`);
+    let content: object | undefined = STATES[slot]({ now: Date.now(), name, tz, lat, lon, mood });
+    if (isGuarded(slot)) content = await partner.putShared(slot, content);
+    else await partner.putState(slot, content);
+    say(content ? `已更新 ${slot} ${JSON.stringify(content)}` : `沒有分享 ${slot}，所以不送`);
   }
 }
 
+async function share(): Promise<void> {
+  const partner = paired();
+  if (args.length > 0) {
+    const items = args[0] === "all" ? SHAREABLE : args[0] === "none" ? [] : args.map((item) => oneOf("項目", item, SHAREABLE));
+    await partner.share(items);
+  }
+  const settings = await partner.settings();
+  if (!settings) say("還沒有選過要分享什麼，所以健康資料、位置與週期都傳不出去");
+  else say(`分享中：${settings.share.join("、") || "沒有"}`);
+}
+
+// --- together -------------------------------------------------------------------------------------------------------
+
+const ANSWERS = ["join", "later"] as const;
+type Answer = (typeof ANSWERS)[number];
+
+const INVITATION_MS = 2 * 60_000;
+
 async function heart(): Promise<void> {
   const partner = paired();
-  const rates = heartRate(numberOf("--bpm", options.bpm));
-  const session = options.session ?? toBase64url(randomBytes(16));
-  if (!options.session) await partner.send("live", { s: session, k: "heart" });
-  say(`即時通道 ${session}，按 Ctrl+C 結束`);
+  const stopped = untilStopped();
+  const session = toBase64url(randomBytes(16));
+  await partner.send("live", { s: session, k: "heart" });
+  say(`已邀請對方，等待回應，按 Ctrl+C 結束（${session}）`);
   const channel = partner.liveChannel(session);
-  const signal = untilStopped(options.seconds ?? "60");
-  const reading = (async () => {
-    while (!signal.aborted) for (const item of await channel.read(20, signal)) say(`對方 ${contentOf(item)}`);
-  })().catch((error) => {
-    if (!signal.aborted) throw error;
-  });
-  const sending = (async () => {
-    while (!signal.aborted) {
+  const how = await waitForAnswer(channel, AbortSignal.any([stopped, AbortSignal.timeout(INVITATION_MS)]));
+  if (how === "join") {
+    say("對方加入了");
+    await exchangeHeartRates(channel, stopped);
+  } else if (how === "later") {
+    say("對方現在不方便");
+  } else {
+    await channel.post({ k: "bye" });
+    say("沒有等到回應，已結束");
+  }
+}
+
+async function answer(): Promise<void> {
+  const how = oneOf("回應", args[0], ANSWERS);
+  if (!args[1]) throw new UsageError("要給通道 id，listen 收到邀請時會印出來");
+  await respond(paired().liveChannel(args[1]), how, untilStopped());
+}
+
+async function respond(channel: LiveChannel, how: Answer, signal: AbortSignal): Promise<void> {
+  await channel.post({ k: how, at: Date.now() });
+  say(how === "join" ? "已加入" : "已回應現在不方便");
+  if (how === "join") await exchangeHeartRates(channel, signal);
+}
+
+/** Undefined when `signal` aborts first. */
+async function waitForAnswer(channel: LiveChannel, signal: AbortSignal): Promise<Answer | undefined> {
+  while (!signal.aborted) {
+    for (const item of await readUntil(channel, signal)) {
+      const found = ANSWERS.find((known) => known === item?.k);
+      if (found) return found;
+    }
+  }
+}
+
+async function readUntil(channel: LiveChannel, signal: AbortSignal): Promise<any[]> {
+  try {
+    return await channel.read(20, signal);
+  } catch (error) {
+    if (signal.aborted) return [];
+    throw error;
+  }
+}
+
+/** Sends a heart rate every five seconds and prints the partner's, until time is up or somebody leaves. */
+async function exchangeHeartRates(channel: LiveChannel, signal: AbortSignal): Promise<void> {
+  const seconds = numberOf("--seconds", options.seconds ?? "60");
+  const over = new AbortController();
+  const stop = AbortSignal.any([signal, over.signal, AbortSignal.timeout(seconds * 1000)]);
+  let partnerLeft = false;
+  const reading = async () => {
+    while (!stop.aborted) {
+      for (const item of await readUntil(channel, stop)) {
+        say(`對方 ${contentOf(item)}`);
+        partnerLeft ||= item?.k === "bye";
+      }
+      if (partnerLeft) over.abort();
+    }
+  };
+  const sending = async () => {
+    const rates = heartRate(numberOf("--bpm", options.bpm));
+    while (!stop.aborted) {
       const bpm = rates.next().value;
       await channel.post({ k: "hr", bpm, at: Date.now() });
       say(`送出 ${bpm}`);
-      await pause(5000, signal);
+      await pause(5000, stop);
     }
-    await channel.post({ k: "bye" });
-  })();
-  await Promise.all([reading, sending]);
+    if (!partnerLeft) await channel.post({ k: "bye" });
+  };
+  // When one of them fails, the other one has to stop as well.
+  await Promise.all([reading(), sending()].map((part) => part.finally(() => over.abort())));
+  say("結束了");
 }
+
+// --- receiving ------------------------------------------------------------------------------------------------------
 
 async function listen(): Promise<void> {
   const partner = paired();
   const { member } = partner.profile;
+  const reaction = options.answer === undefined ? undefined : oneOf("--answer", options.answer, ANSWERS);
+  const signal = untilStopped(options.seconds);
   /** Which events are ours, to tell the two directions of receipts apart. */
   const own = new Set<string>();
 
@@ -276,7 +376,11 @@ async function listen(): Promise<void> {
         );
         say(`  錄音：${recording}`);
       }
-      if (type === "live") say(`  加入：node main.ts heart --session ${body.s}`);
+      if (type === "live" && Date.now() - event.at < INVITATION_MS) {
+        if (!reaction) say(`  回應：node main.ts answer join ${body.s}，或 answer later ${body.s}`);
+        // Not awaited, so that events still arrive during the session.
+        else respond(partner.liveChannel(body.s), reaction, signal).catch((error: unknown) => say(explain(error)));
+      }
       // A reply does not get a reply, otherwise two of these programs would never stop.
       if (options.reply && type === "touch" && !body.re) {
         const { id } = await partner.send("touch", { p: body.p, re: event.id });
@@ -293,7 +397,7 @@ async function listen(): Promise<void> {
   };
 
   say("等待中，按 Ctrl+C 結束");
-  await partner.listen(show, untilStopped(options.seconds));
+  await partner.listen(show, signal);
 }
 
 const COMMANDS: Record<string, () => Promise<void>> = {
@@ -302,10 +406,12 @@ const COMMANDS: Record<string, () => Promise<void>> = {
   unpair,
   touch,
   mood,
-  health: () => putStates(["health", "trend"]),
-  heart,
   send: sendSample,
-  state: () => putStates(args.length > 0 ? args.map((slot) => oneOf<Slot>("欄位", slot, STATES)) : (Object.keys(STATES) as Slot[])),
+  health: () => putStates(["health", "trend"]),
+  share,
+  state: () => putStates(args.length > 0 ? args.map((slot) => oneOf("欄位", slot, keysOf(STATES))) : keysOf(STATES)),
+  heart,
+  answer,
   listen,
   vectors: async () => console.log(`加密結果與測試向量一致，比對 ${await checkVectors()} 個值`),
   selftest: async () => {
@@ -316,12 +422,19 @@ const COMMANDS: Record<string, () => Promise<void>> = {
 /** What the table in section 5 asks a client to do about an error. */
 function explain(error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.status === 410) {
-      forget();
-      return "已經解除配對，本機資料已清除。";
+    switch (error.refusal) {
+      case "unpaired":
+        forget();
+        return "已經解除配對，本機資料已清除。";
+      case "unauthorized":
+        return `憑證失效，需要重新配對。本機資料在 ${file}，用 unpair 清除。`;
+      case "stale_epoch":
+        return "金鑰已經換新。如果是另一個指令剛換的，再執行一次就好。";
+      case undefined:
+        return `伺服器沒有照協定回答：${error.message}`;
+      default:
+        return `伺服器拒絕了：${error.message}`;
     }
-    if (error.status === 401) return `憑證失效，需要重新配對。本機資料在 ${file}，用 unpair 清除。`;
-    return `伺服器拒絕了：${error.message}`;
   }
   if (error instanceof UsageError || error instanceof PairingError) return error.message;
   if (error instanceof TypeError && error.message === "fetch failed") return `連不到伺服器 ${options.server}`;

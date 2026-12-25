@@ -1,11 +1,14 @@
 /** Plays both people against a server and checks everything a real pair of phones would do. */
 
 import assert from "node:assert/strict";
-import { Api, ApiError } from "./api.ts";
+import { Api, isRefusal, type Refusal } from "./api.ts";
 import { formatLink, parseLink, randomBytes, toBase64url } from "./crypto.ts";
 import { Partner, PairingError, type EventType, type News } from "./partner.ts";
-import { STATES, TOUCH, alert, arrive, beat, doodle, heartRate, loudness, silence, type Slot } from "./samples.ts";
+import { STATES, TOUCH, alert, arrive, beat, doodle, healthAndTrend, heartRate, loudness, silence } from "./samples.ts";
+import { SHAREABLE, isGuarded } from "./sharing.ts";
 import { checkVectors } from "./vectors.ts";
+
+const TZ = "Asia/Taipei";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -26,8 +29,8 @@ async function collect(partner: Partner, enough: (news: News) => boolean, second
 const hasEvent = (id: string) => (news: News) => news.events.some((event) => event.id === id);
 const hasReceipt = (id: string) => (news: News) => news.receipts.some((receipt) => receipt.eventId === id);
 
-async function rejects(promise: Promise<unknown>, status: number): Promise<void> {
-  await assert.rejects(promise, (error) => error instanceof ApiError && error.status === status, `應該得到 ${status}`);
+async function rejects(promise: Promise<unknown>, refusal: Refusal): Promise<void> {
+  await assert.rejects(promise, (error) => isRefusal(error, refusal), `應該得到 ${refusal}`);
 }
 
 /** Prints a line per step and a summary. Returns whether everything worked. */
@@ -57,12 +60,26 @@ export async function selftest(server: string, signupCode: string): Promise<bool
 
   await step("加密結果與共用測試向量一致", async () => `比對 ${await checkVectors()} 個值`);
 
-  await step("伺服器回應正常", async () => {
-    assert.deepEqual(await new Api(server).request("GET", "/healthz"), { ok: true, protocol: 1 });
+  await step("伺服器回應正常，要它等就等，要它分段就分段", async () => {
+    const api = new Api(server);
+    const healthy = { ok: true, protocol: 1 };
+    assert.deepEqual(await api.request("GET", "/healthz"), healthy);
+    const asked = performance.now();
+    const [held, pieces] = await Promise.all([
+      api.request("GET", "/healthz?wait=1").then((answer) => ({ answer, after: performance.now() - asked })),
+      fetch(`${api.server}/healthz?wait=1&stream=1`).then(async (response) => {
+        const times: number[] = [];
+        for await (const _ of response.body!) times.push(performance.now() - asked);
+        return times;
+      }),
+    ]);
+    assert.deepEqual(held.answer, healthy);
+    assert(held.after > 900, "沒有等到時間就回答了");
+    assert(pieces.length === 2 && pieces[1]! - pieces[0]! > 700, `分段的回應沒有一段一段到：${pieces.map(Math.round).join("、")}`);
   });
 
   await step("沒有連結裡的祕密就無法配對", async () => {
-    await rejects(Partner.createCouple(server, `${signupCode}-wrong`), 403);
+    await rejects(Partner.createCouple(server, `${signupCode}-wrong`), "forbidden");
     a = await Partner.createCouple(server, signupCode);
     const { link, finish } = await a.invite();
     const forged = formatLink({ ...parseLink(link), secret: toBase64url(randomBytes(32)) });
@@ -72,13 +89,15 @@ export async function selftest(server: string, signupCode: string): Promise<bool
   });
 
   await step("配對後兩邊確認碼相同", async () => {
-    const { link, finish } = await a.invite();
+    const name = "小滿 & 1+1=2";
+    const { link, finish } = await a.invite({ name });
+    assert.equal(parseLink(link).name, name);
     const [code, joined] = await Promise.all([finish(), Partner.join(server, link)]);
     b = joined.partner;
     assert.match(code, /^\d{6}$/);
     assert.equal(joined.code, code);
     assert.deepEqual([a.profile.member, b.profile.member, a.profile.keys], ["a", "b", b.profile.keys]);
-    await rejects(Partner.join(server, link), 409);
+    await rejects(Partner.join(server, link), "conflict");
   });
 
   await step("A 碰 B，等待中的 B 立刻收到", async () => {
@@ -107,12 +126,42 @@ export async function selftest(server: string, signupCode: string): Promise<bool
 
   await step("重送同一個事件得到相同編號", async () => {
     const id = crypto.randomUUID();
-    const first = await a.send("touch", { p: [0] }, id);
-    const second = await a.send("touch", { p: [0] }, id);
+    const first = await a.send("touch", { p: [0] }, { id });
+    const second = await a.send("touch", { p: [0] }, { id });
     assert.equal(second.seq, first.seq);
     const { events } = await collect(b, hasEvent(id));
     assert.equal(events.filter((event) => event.id === id).length, 1);
     touches.push(id);
+  });
+
+  await step("安靜時段的觸碰：開著 App 的人還是立刻收到", async () => {
+    await b.poll(0);
+    const waiting = b.poll(20);
+    await sleep(200);
+    const { id } = await a.send("touch", { p: [0] }, { later: Date.now() + 60_000 });
+    assert(hasEvent(id)(await waiting));
+    touches.push(id);
+    await rejects(a.send("touch", { p: [0] }, { later: Date.now() + 25 * 3_600_000 }), "bad_request");
+  });
+
+  await step("通知擴充功能先看一眼，再回報收到", async () => {
+    await b.poll(0);
+    const { id, seq } = await a.send("touch", { p: [0, 150] });
+    const seen = await b.look(seq);
+    assert.deepEqual([seen?.id, seen?.content.body], [id, { p: [0, 150] }]);
+    assert(!hasReceipt(id)(await a.poll(0)), "只是看一眼就產生了回條");
+    await b.confirm([id]);
+    assert(hasReceipt(id)(await a.poll(5)));
+    touches.push(id);
+
+    await collect(b, hasEvent(id));
+    await b.poll(0);
+    const waiting = b.poll(20);
+    await sleep(200);
+    await b.look(seq); // the app's poll must survive this
+    const next = await a.send("touch", { p: [0] });
+    assert(hasEvent(next.id)(await waiting), "看一眼就打斷了 App 的輪詢");
+    touches.push(next.id);
   });
 
   await step("心跳片段、心情、塗鴉、到家、提醒內容一致", async () => {
@@ -143,12 +192,15 @@ export async function selftest(server: string, signupCode: string): Promise<bool
     return `${recording.byteLength} 位元組`;
   });
 
-  await step("即時心率：依序送達，只看得到對方的", async () => {
+  await step("邀請對方一起：加入後心率依序送達，只看得到對方的", async () => {
     const session = toBase64url(randomBytes(16));
     const { id } = await a.send("live", { s: session, k: "heart" });
-    const invitation = (await collect(b, hasEvent(id))).events.find((event) => event.id === id)!;
     const mine = a.liveChannel(session);
+    const answered = mine.read(20);
+    const invitation = (await collect(b, hasEvent(id))).events.find((event) => event.id === id)!;
     const theirs = b.liveChannel(invitation.content.body.s);
+    await theirs.post({ k: "join", at: 1 });
+    assert.deepEqual(await answered, [{ k: "join", at: 1 }]);
     const rates = heartRate(72);
     const sent = Array.from({ length: 5 }, () => ({ k: "hr", bpm: rates.next().value, at: Date.now() }));
     const received: any[] = [];
@@ -167,23 +219,66 @@ export async function selftest(server: string, signupCode: string): Promise<bool
     return sent.map(({ bpm }) => bpm).join("、");
   });
 
-  await step("七種狀態來回一致", async () => {
-    const options = { now: Date.now(), name: "小滿", tz: "Asia/Taipei", lat: 0, lon: 0, mood: "calm" } as const;
+  await step("對方現在不方便，會說晚點", async () => {
+    const session = toBase64url(randomBytes(16));
+    const { id } = await a.send("live", { s: session, k: "heart" });
+    const answered = a.liveChannel(session).read(20);
+    await collect(b, hasEvent(id));
+    await b.liveChannel(session).post({ k: "later", at: 1 });
+    assert.deepEqual(await answered, [{ k: "later", at: 1 }]);
+  });
+
+  await step("還沒選過要分享什麼，健康資料就傳不出去", async () => {
+    const { health } = healthAndTrend(Date.now(), TZ);
+    assert.equal(await a.putShared("health", health), undefined);
+    await rejects(a.putState("health", health), "bad_request");
+    await rejects(a.putState("health", health, { settings: Date.now() }), "stale_settings");
+  });
+
+  await step("七種狀態來回一致，對方看不到分享設定", async () => {
+    await a.share(SHAREABLE);
+    assert.deepEqual((await a.settings())!.share, SHAREABLE);
+    const options = { now: Date.now(), name: "小滿", tz: TZ, lat: 0, lon: 0, mood: "calm" } as const;
     const contents = Object.fromEntries(Object.entries(STATES).map(([slot, make]) => [slot, make(options)]));
-    for (const [slot, content] of Object.entries(contents)) await a.putState(slot, content);
+    for (const [slot, content] of Object.entries(contents)) {
+      if (isGuarded(slot)) assert.deepEqual(await a.putShared(slot, content), content);
+      else await a.putState(slot, content);
+    }
     const slots = Object.keys(contents);
     const { states } = await collect(b, (all) => new Set(all.states.map((state) => state.slot)).size === slots.length);
     for (const slot of slots) assert.deepEqual(states.findLast((state) => state.slot === slot)!.content, contents[slot], slot);
+    assert.deepEqual((await b.states()).states.map((state) => state.slot).sort(), slots.sort());
     return slots.join("、");
   });
 
+  await step("關掉的項目立刻從對方那裡消失，照舊設定也傳不出去", async () => {
+    const before = (await a.settings())!;
+    await a.share(SHAREABLE.filter((item) => item !== "hr" && item !== "location"));
+    const slots = ["health", "trend", "location"];
+    const { states } = await collect(b, (all) => slots.every((slot) => all.states.some((state) => state.slot === slot)));
+    const [health, trend, location] = slots.map((slot) => states.findLast((state) => state.slot === slot)!);
+    assert(location!.deleted);
+    assert(!("hr" in health!.content) && "rhr" in health!.content);
+    assert(trend!.content.days.every((day: object) => !("hr" in day) && "steps" in day));
+
+    // A watch that has not heard of it yet, then the same content once it has.
+    const again = healthAndTrend(Date.now(), TZ).health;
+    await rejects(a.putState("health", again, { settings: before.at }), "stale_settings");
+    const { hr: _, ...withoutHeartRate } = again as Record<string, unknown>;
+    assert.deepEqual(await a.putShared("health", again), withoutHeartRate);
+    assert.equal(await a.putShared("location", { v: 1, lat: 1, lon: 1, acc: 5, at: 1 }), undefined);
+  });
+
   await step("較舊的狀態不會蓋掉新的，刪除立即生效", async () => {
-    const slot: Slot = "location";
-    const rev = await a.putState(slot, { v: 1, lat: 1, lon: 1, acc: 5, at: 2 });
-    assert.equal(await a.putState(slot, { v: 1, lat: 9, lon: 9, acc: 5, at: 1 }, Date.now() - 60_000), rev);
-    await a.deleteState(slot);
-    const { states } = await collect(b, (all) => all.states.some((state) => state.deleted));
-    assert.deepEqual(states.map((state) => [state.sender, state.slot, state.deleted, state.content]), [["a", slot, true, undefined]]);
+    const at = Date.now();
+    const rev = await a.putState("mood", { v: 1, m: "happy", at }, { at });
+    assert.equal(await a.putState("mood", { v: 1, m: "sad", at }, { at: at - 60_000 }), rev);
+    assert.equal(await a.deleteState("mood", at - 1), rev);
+    await a.deleteState("mood", at + 1);
+    await a.putState("mood", { v: 1, m: "sad", at }, { at });
+    const { states } = await collect(b, (all) => all.states.some((state) => state.slot === "mood"));
+    const mood = states.filter((state) => state.slot === "mood");
+    assert.deepEqual(mood.map((state) => [state.sender, state.deleted, state.content]), [["a", true, undefined]]);
   });
 
   await step("新的輪詢會結束舊的", async () => {
@@ -231,7 +326,7 @@ export async function selftest(server: string, signupCode: string): Promise<bool
     const { link, finish } = await a.invite({ replace: true });
     const [code, joined] = await Promise.all([finish(), Partner.join(server, link)]);
     assert.equal(joined.code, code);
-    await rejects(b.poll(0), 401);
+    await rejects(b.poll(0), "unauthorized");
     const before = a.profile.epoch;
     b = joined.partner;
     assert.deepEqual([before, b.profile.epoch, b.profile.member], [2, 2, "b"]);
@@ -239,18 +334,22 @@ export async function selftest(server: string, signupCode: string): Promise<bool
     const { events } = await collect(b, hasEvent(id));
     assert.deepEqual(events.at(-1)!.content.body, { p: TOUCH });
     assert(events.filter((event) => event.epoch === 1).every((event) => event.content === undefined), "新手機不應該解得開舊內容");
+    // Another device of the same person that has not got the new key yet.
+    const behind = new Partner({ ...structuredClone(a.profile), epoch: 1 });
+    await rejects(behind.send("touch", { p: [0] }), "stale_epoch");
+    await rejects(behind.putState("mood", { v: 1, m: "calm", at: 1 }), "stale_epoch");
   });
 
   await step("解除配對：等待中的對方立刻得知，雙方都是 410", async () => {
     await b.poll(0);
-    const waiting = rejects(b.poll(20), 410);
+    const waiting = rejects(b.poll(20), "unpaired");
     await sleep(200);
     const unpairedAt = performance.now();
     await a.unpair();
     await waiting;
     assert(performance.now() - unpairedAt < 2000, "對方沒有立刻得知");
-    await rejects(a.poll(0), 410);
-    await rejects(b.send("touch", { p: [0] }), 410);
+    await rejects(a.poll(0), "unpaired");
+    await rejects(b.send("touch", { p: [0] }), "unpaired");
   });
 
   // Leave nothing behind on the server when a step has failed.

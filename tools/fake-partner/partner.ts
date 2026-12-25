@@ -1,6 +1,7 @@
 /** One person with one phone: pairing, sending and receiving, everything encrypted. */
 
-import { Api, ApiError } from "./api.ts";
+import { isDeepStrictEqual } from "node:util";
+import { Api, isRefusal } from "./api.ts";
 import {
   confirmationCode,
   createInviteKeys,
@@ -21,6 +22,7 @@ import {
   type Place,
   type Purpose,
 } from "./crypto.ts";
+import { GUARDED_SLOTS, onlyShared, type GuardedSlot, type Shareable } from "./sharing.ts";
 
 /** What a phone has to remember. The keys would be in the keychain; here everything is made up anyway. */
 export interface Profile {
@@ -80,6 +82,11 @@ export interface News {
   receipts: Receipt[];
   states: ReceivedState[];
 }
+/** What a person shares, and the time the server knows it by. */
+export interface Settings {
+  share: Shareable[];
+  at: number;
+}
 
 type InviteStatus = { status: "open" | "claimed" | "confirmed" | "cancelled" | "expired"; sealed?: string };
 
@@ -123,8 +130,15 @@ export class Partner {
     return new Partner({ server, coupleId, member, token, recoverySecret, epoch, keys: {}, cursor: 0, stateRev: 0 });
   }
 
-  /** Returns the link to show, and a function that waits for the partner and gives the six-digit code. */
-  async invite({ replace = false } = {}): Promise<{ link: string; expiresAt: number; inviteId: string; finish: (signal?: AbortSignal) => Promise<string> }> {
+  /**
+   * Returns the link to show, and a function that waits for the partner and gives the six-digit code. The name is only
+   * for the partner's screen.
+   */
+  async invite({ replace = false, name }: { replace?: boolean; name?: string } = {}): Promise<{
+    link: string;
+    expiresAt: number;
+    finish: (signal?: AbortSignal) => Promise<string>;
+  }> {
     const { privateKey, publicKey, secret } = await createInviteKeys();
     const { inviteId, expiresAt } = await this.call<{ inviteId: string; expiresAt: number }>("POST", "/v1/invites", {
       body: replace ? { replace: this.other } : {},
@@ -142,7 +156,7 @@ export class Partner {
       this.change({ epoch, keys: { ...this.profile.keys, [epoch]: toBase64url(K) } });
       return confirmationCode(K, this.profile.coupleId);
     };
-    return { link: formatLink({ inviteId, publicKey, secret }), expiresAt, inviteId, finish };
+    return { link: formatLink({ inviteId, publicKey, secret, name }), expiresAt, finish };
   }
 
   /** Accepts a link. The code has to be compared with the one on the inviter's phone. */
@@ -202,23 +216,85 @@ export class Partner {
 
   // --- sending ----------------------------------------------------------------------------------------------------
 
-  async send(type: EventType, body: object, id: string = crypto.randomUUID()): Promise<{ id: string; seq: number }> {
+  /** `later` is the end of the recipient's quiet hours, before which there is no notification. */
+  async send(
+    type: EventType,
+    body: object,
+    { id = crypto.randomUUID(), later }: { id?: string; later?: number } = {},
+  ): Promise<{ id: string; seq: number }> {
     const box = await this.sealJson("event", id, { v: 1, type, at: Date.now(), body });
     const { seq } = await this.call<{ seq: number }>("POST", "/v1/events", {
-      body: { id, epoch: this.profile.epoch, notify: NOTIFY[type], box },
+      body: { id, epoch: this.profile.epoch, notify: NOTIFY[type], later, box },
     });
     return { id, seq };
   }
 
-  async putState(slot: string, content: object, at = Date.now()): Promise<number> {
+  /** `settings` is only needed for what can be switched off; `putShared` takes care of it. */
+  async putState(slot: string, content: object, { at = Date.now(), settings }: { at?: number; settings?: number } = {}): Promise<number> {
     const box = await this.sealJson("state", slot, content);
-    const { rev } = await this.call<{ rev: number }>("PUT", `/v1/state/${slot}`, { body: { epoch: this.profile.epoch, at, box } });
+    const { rev } = await this.call<{ rev: number }>("PUT", `/v1/state/${slot}`, {
+      body: { epoch: this.profile.epoch, at, settings, box },
+    });
     return rev;
   }
 
-  async deleteState(slot: string): Promise<void> {
-    await this.call("DELETE", `/v1/state/${slot}`);
+  async deleteState(slot: string, at = Date.now()): Promise<number> {
+    return (await this.call<{ rev: number }>("DELETE", `/v1/state/${slot}?at=${at}`)).rev;
   }
+
+  // --- what is shared ---------------------------------------------------------------------------------------------
+
+  /** This person's own states by slot. Deleted ones are included, because their time still counts. */
+  private async ownStates(): Promise<Map<string, ReceivedState>> {
+    const { states } = await this.states();
+    return new Map(states.filter(({ sender }) => sender === this.profile.member).map((state) => [state.slot, state]));
+  }
+
+  /** Undefined until this person has chosen something. */
+  async settings(): Promise<Settings | undefined> {
+    const stored = (await this.ownStates()).get("settings");
+    return stored?.content && { share: stored.content.share, at: stored.at };
+  }
+
+  /** Changes what is shared. Whatever is switched off disappears from the server at once. */
+  async share(items: readonly Shareable[]): Promise<void> {
+    const before = (await this.ownStates()).get("settings");
+    await this.putState("settings", { v: 1, share: items }, { at: Math.max(Date.now(), (before?.at ?? 0) + 1) });
+    // The server may have corrected the time, and the watch may have uploaded something in the meantime.
+    const stored = await this.ownStates();
+    const settings = stored.get("settings")!.at;
+    for (const slot of GUARDED_SLOTS) {
+      const old = stored.get(slot);
+      if (!old || old.deleted) continue;
+      const rest = old.content && onlyShared(slot, old.content, items);
+      if (rest && isDeepStrictEqual(rest, old.content)) continue;
+      // Just after the stored value instead of by the clock: another device's clock may be ahead of this one, and then
+      // the server would ignore the change.
+      const at = old.at + 1;
+      if (rest) await this.putState(slot, rest, { at, settings });
+      else await this.deleteState(slot, at);
+    }
+  }
+
+  /**
+   * Publishes something that can be switched off, as far as it is shared. Returns what was sent, or undefined when it is
+   * switched off. Starts again when the settings have changed in the meantime.
+   */
+  async putShared(slot: GuardedSlot, content: object): Promise<object | undefined> {
+    for (let attempt = 1; ; attempt++) {
+      const settings = await this.settings();
+      const shared = settings && onlyShared(slot, content, settings.share);
+      if (!shared) return undefined;
+      try {
+        await this.putState(slot, shared, { settings: settings.at });
+        return shared;
+      } catch (error) {
+        if (!isRefusal(error, "stale_settings") || attempt >= 3) throw error;
+      }
+    }
+  }
+
+  // --- files ------------------------------------------------------------------------------------------------------
 
   async putBlob(content: Bytes): Promise<string> {
     const blobId = crypto.randomUUID();
@@ -246,20 +322,41 @@ export class Partner {
     const news: News = { events: [], receipts: [], states: [] };
     for (const item of page.items) {
       if (item.kind === "receipt") news.receipts.push(item);
-      if (item.kind !== "event") continue;
-      const { box: _, kind: __, ...event } = item;
-      news.events.push({ ...event, content: await this.openJson("event", item.id, item) });
+      if (item.kind === "event") news.events.push(await this.openEvent(item));
     }
     if (page.stateRev !== stateRev) {
-      const state = await this.call<{ rev: number; slots: any[] }>("GET", `/v1/state?since=${stateRev}`, { signal });
-      for (const { box, ...slot } of state.slots) {
-        const content = slot.deleted ? undefined : await this.openJson("state", slot.slot, { ...slot, box });
-        news.states.push({ ...slot, deleted: slot.deleted === true, content });
-      }
-      this.change({ stateRev: state.rev });
+      const { rev, states } = await this.states(stateRev, signal);
+      news.states.push(...states);
+      this.change({ stateRev: rev });
     }
     this.change({ cursor: page.items.at(-1)?.seq ?? cursor });
     return news;
+  }
+
+  private async openEvent({ box, kind: _, ...event }: any): Promise<ReceivedEvent> {
+    return { ...event, content: await this.openJson("event", event.id, { ...event, box }) };
+  }
+
+  /** The states of both people that have changed since the revision `since`. */
+  async states(since = 0, signal?: AbortSignal): Promise<{ rev: number; states: ReceivedState[] }> {
+    const { rev, slots } = await this.call<{ rev: number; slots: any[] }>("GET", `/v1/state?since=${since}`, { signal });
+    const open = async ({ box, ...slot }: any): Promise<ReceivedState> => ({
+      ...slot,
+      deleted: slot.deleted === true,
+      content: slot.deleted ? undefined : await this.openJson("state", slot.slot, { ...slot, box }),
+    });
+    return { rev, states: await Promise.all(slots.map(open)) };
+  }
+
+  /** Fetches one event the way the notification extension does: that confirms nothing and disturbs no poll. */
+  async look(seq: number): Promise<ReceivedEvent | undefined> {
+    const { items } = await this.call<{ items: any[] }>("GET", `/v1/events?after=${seq - 1}&limit=1&peek=1`);
+    return items[0]?.kind === "event" ? this.openEvent(items[0]) : undefined;
+  }
+
+  /** Reports events as received, the other thing the notification extension does. */
+  async confirm(ids: string[]): Promise<void> {
+    await this.call("POST", "/v1/receipts", { body: { ids } });
   }
 
   /** Polls until `signal` aborts. */
@@ -271,7 +368,7 @@ export class Partner {
         news = await this.poll(25, signal);
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof ApiError && error.status < 500) throw error;
+        if (isRefusal(error)) throw error;
         await new Promise((resolve) => setTimeout(resolve, 5000));
         continue;
       }
@@ -293,8 +390,8 @@ export class Partner {
       },
       read: async (cursor, wait, signal) => {
         const page = await this.call<{ items: any[]; cursor: number }>("GET", `/v1/live/${session}?after=${cursor}&wait=${wait}`, { wait, signal });
-        const items = await Promise.all(page.items.map((item) => this.openJson("live", `${session}|${item.n}`, item)));
-        return { items, cursor: page.cursor };
+        const open = async (item: any) => ({ n: item.n, content: await this.openJson("live", `${session}|${item.n}`, item) });
+        return { items: await Promise.all(page.items.map(open)), cursor: page.cursor };
       },
     });
   }
@@ -308,14 +405,19 @@ export class Partner {
 
 interface LiveTransport {
   post: (n: number, content: object) => Promise<void>;
-  read: (cursor: number, wait: number, signal?: AbortSignal) => Promise<{ items: any[]; cursor: number }>;
+  read: (cursor: number, wait: number, signal?: AbortSignal) => Promise<{ items: { n: number; content: any }[]; cursor: number }>;
 }
+
+/** How much older than the newest item one may be and still count. */
+const LIVE_TOLERANCE_MS = 5000;
 
 export class LiveChannel {
   readonly session: string;
   private readonly transport: LiveTransport;
   private n = 0;
   private cursor = 0;
+  private readonly received = new Set<number>();
+  private newest = 0;
 
   constructor(session: string, transport: LiveTransport) {
     this.session = session;
@@ -323,14 +425,24 @@ export class LiveChannel {
   }
 
   post(content: object): Promise<void> {
-    return this.transport.post(++this.n, content);
+    // The clock, but always more than last time.
+    this.n = Math.max(Date.now(), this.n + 1);
+    return this.transport.post(this.n, content);
   }
 
   /** What the other person sent since the last call; waits up to `wait` seconds for something. */
   async read(wait: number, signal?: AbortSignal): Promise<any[]> {
     const { items, cursor } = await this.transport.read(this.cursor, wait, signal);
     this.cursor = cursor;
-    return items;
+    return items.filter(({ n }) => this.isNew(n)).map(({ content }) => content);
+  }
+
+  /** Something repeated or late must not turn the clock back, whoever has sent it again. */
+  private isNew(n: number): boolean {
+    if (this.received.has(n) || n < this.newest - LIVE_TOLERANCE_MS) return false;
+    this.received.add(n);
+    this.newest = Math.max(this.newest, n);
+    return true;
   }
 }
 

@@ -26,7 +26,8 @@ const DAY = 24 * HOUR;
 
 /** A number around `center`, so that two uploads do not look alike. */
 function near(center: number, spread: number, digits = 0): number {
-  return Number((center + (Math.random() * 2 - 1) * spread).toFixed(digits));
+  // Adding zero turns -0 into 0. JSON does not know the difference, but a comparison does.
+  return Number((center + (Math.random() * 2 - 1) * spread).toFixed(digits)) + 0;
 }
 
 const sum = (numbers: number[]): number => numbers.reduce((total, number) => total + number, 0);
