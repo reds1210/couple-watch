@@ -17,7 +17,7 @@ struct PartnerCircularView: View {
                 Text(snapshot.heartRate, format: .number)
                     .font(.system(size: 18, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                Text(snapshot.heartRateDate, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+                Text(snapshot.heartRateDate, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
             }

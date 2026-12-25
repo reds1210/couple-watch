@@ -1,17 +1,23 @@
 import CoupleKit
 import SwiftUI
 
-/// Marks a screen that the screenshot script can open with `-screen <name>`.
+/// Opens the screen that the screenshot script asks for with `-screen <name>`. With `<name>-end` it is scrolled to
+/// its end.
 struct DemoScreenHost<Content: View>: View {
-    let name: String
-    @ViewBuilder let content: Content
+    private static var endSuffix: String { "-end" }
+
+    let request: String
+    @ViewBuilder let content: (_ name: String) -> Content
 
     var body: some View {
-        content.task {
-            // Give layout and symbols a moment before the script takes its picture.
-            try? await Task.sleep(for: .seconds(1))
-            LaunchOptions.reportScreenReady(name)
-        }
+        let showsEnd = request.hasSuffix(Self.endSuffix)
+        content(showsEnd ? String(request.dropLast(Self.endSuffix.count)) : request)
+            .defaultScrollAnchor(showsEnd ? .bottom : nil)
+            .task {
+                // Give layout and symbols a moment before the script takes its picture.
+                try? await Task.sleep(for: .seconds(1))
+                LaunchOptions.reportScreenReady(request)
+            }
     }
 }
 

@@ -1,0 +1,1338 @@
+{
+  "sourceLanguage" : "zh-Hant",
+  "strings" : {
+    "activity" : {
+      "comment" : "Label of the workout activity picker",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "活動類型"
+          }
+        }
+      }
+    },
+    "activityMindAndBody" : {
+      "comment" : "Workout activity, the name Apple uses",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "身心"
+          }
+        }
+      }
+    },
+    "activityWalking" : {
+      "comment" : "Workout activity, the name Apple uses",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步行"
+          }
+        }
+      }
+    },
+    "allowNotifications" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許通知"
+          }
+        }
+      }
+    },
+    "backgroundRefreshes" : {
+      "comment" : "Label of a count",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景重新整理"
+          }
+        }
+      }
+    },
+    "baseURL" : {
+      "comment" : "Label of a text field",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器網址"
+          }
+        }
+      }
+    },
+    "baseURLMissing" : {
+      "comment" : "Shown when no server address is set",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請先在 iPhone 的「真機探針」填好網路設定。"
+          }
+        }
+      }
+    },
+    "beats" : {
+      "comment" : "Label of the number of beats played",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已播放"
+          }
+        }
+      }
+    },
+    "beatSection" : {
+      "comment" : "Header of the controls for a steady beat of haptics",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拍子"
+          }
+        }
+      }
+    },
+    "beatsPerMinute" : {
+      "comment" : "Speed of the beat",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每分鐘 %(value)@ 下"
+          }
+        }
+      }
+    },
+    "checkLocationPush" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "檢查能不能接收位置推播"
+          }
+        }
+      }
+    },
+    "chunks" : {
+      "comment" : "Label of the number of pieces",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收到段數"
+          }
+        }
+      }
+    },
+    "clearLog" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除紀錄"
+          }
+        }
+      }
+    },
+    "clearLogQuestion" : {
+      "comment" : "Title of a confirmation",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要清除這份紀錄嗎？"
+          }
+        }
+      }
+    },
+    "completed" : {
+      "comment" : "Label of the number of finished requests",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
+          }
+        }
+      }
+    },
+    "copy" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷貝"
+          }
+        }
+      }
+    },
+    "device" : {
+      "comment" : "Label of the picker that selects a log",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "裝置"
+          }
+        }
+      }
+    },
+    "discardWorkout" : {
+      "comment" : "Button after stopping a workout",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捨棄體能訓練"
+          }
+        }
+      }
+    },
+    "elapsed" : {
+      "comment" : "Label of a running timer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已量測"
+          }
+        }
+      }
+    },
+    "failures" : {
+      "comment" : "Label of the number of failed requests",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失敗"
+          }
+        }
+      }
+    },
+    "hapticsTitle" : {
+      "comment" : "Measurement: haptics",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "震動"
+          }
+        }
+      }
+    },
+    "hapticType" : {
+      "comment" : "Label of the haptic type picker",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "種類"
+          }
+        }
+      }
+    },
+    "healthDeliveries" : {
+      "comment" : "Label of a count",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "健康資料更新"
+          }
+        }
+      }
+    },
+    "healthPath" : {
+      "comment" : "Label of a path",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快速回應"
+          }
+        }
+      }
+    },
+    "heartRateTitle" : {
+      "comment" : "Measurement: how regularly heart rate samples arrive",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心率間隔"
+          }
+        }
+      }
+    },
+    "inventoryRow" : {
+      "comment" : "Age of the newest sample and number of samples in a day",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$(age)@前・24 小時內 %2$(count)@ 筆"
+          }
+        }
+      }
+    },
+    "inventoryTitle" : {
+      "comment" : "Measurement: which health data the watch keeps",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "健康資料"
+          }
+        }
+      }
+    },
+    "lastDuration" : {
+      "comment" : "Label of the duration of the last request",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近一次"
+          }
+        }
+      }
+    },
+    "lastWake" : {
+      "comment" : "Label of a time",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次喚醒"
+          }
+        }
+      }
+    },
+    "locationFailed" : {
+      "comment" : "Result",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系統拒絕"
+          }
+        }
+      }
+    },
+    "locationHint" : {
+      "comment" : "Explains the requirements",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要 Apple 核准的位置推播權限，並且把位置的取用權限設為「永遠」。"
+          }
+        }
+      }
+    },
+    "locationNotAllowed" : {
+      "comment" : "Result",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有權限"
+          }
+        }
+      }
+    },
+    "locationRegistered" : {
+      "comment" : "Result",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可以接收"
+          }
+        }
+      }
+    },
+    "locationTitle" : {
+      "comment" : "Title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位置推播"
+          }
+        }
+      }
+    },
+    "locked" : {
+      "comment" : "State of the iPhone",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已鎖定"
+          }
+        }
+      }
+    },
+    "lockedHealthTitle" : {
+      "comment" : "Title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "鎖定時的健康資料"
+          }
+        }
+      }
+    },
+    "lockedTestHint" : {
+      "comment" : "Explains the test",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下後馬上鎖定 iPhone，過 40 秒再解鎖回來看結果。"
+          }
+        }
+      }
+    },
+    "logEmpty" : {
+      "comment" : "Empty log",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有紀錄"
+          }
+        }
+      }
+    },
+    "logSent" : {
+      "comment" : "State of the transfer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已傳到 iPhone"
+          }
+        }
+      }
+    },
+    "logTitle" : {
+      "comment" : "Title of the log with all results",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "紀錄"
+          }
+        }
+      }
+    },
+    "longestGap" : {
+      "comment" : "Label of the longest time between two samples",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最長間隔"
+          }
+        }
+      }
+    },
+    "longPollSection" : {
+      "comment" : "Header, long polling requests",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長輪詢"
+          }
+        }
+      }
+    },
+    "mindfulnessSession" : {
+      "comment" : "Switch that starts a mindfulness session",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正念"
+          }
+        }
+      }
+    },
+    "networkSettingsTitle" : {
+      "comment" : "Title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網路設定"
+          }
+        }
+      }
+    },
+    "networkTitle" : {
+      "comment" : "Measurement: network requests of the watch",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "網路"
+          }
+        }
+      }
+    },
+    "noData" : {
+      "comment" : "HealthKit does not tell the difference",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有資料，或沒有允許讀取"
+          }
+        }
+      }
+    },
+    "notificationsAllowed" : {
+      "comment" : "State of the notification permission",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知已允許"
+          }
+        }
+      }
+    },
+    "notificationsDenied" : {
+      "comment" : "State of the notification permission",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知已關閉，請到「設定」開啟。"
+          }
+        }
+      }
+    },
+    "pathsHint" : {
+      "comment" : "Explains the paths",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長輪詢的路徑要由伺服器等 25 秒才回應，分段回應的路徑要隔一段時間送出一段。"
+          }
+        }
+      }
+    },
+    "playHaptics" : {
+      "comment" : "Button inside a notification",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放震動"
+          }
+        }
+      }
+    },
+    "pollPath" : {
+      "comment" : "Label of a path",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長輪詢"
+          }
+        }
+      }
+    },
+    "pushTitle" : {
+      "comment" : "Measurement: notifications",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知"
+          }
+        }
+      }
+    },
+    "readable" : {
+      "comment" : "Result",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀得到"
+          }
+        }
+      }
+    },
+    "readAt" : {
+      "comment" : "When the health data was read",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%(time)@ 讀取"
+          }
+        }
+      }
+    },
+    "readHealth" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讀取"
+          }
+        }
+      }
+    },
+    "readingRings" : {
+      "comment" : "Shown after a workout has ended",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在讀取活動圓環，大約 1 分鐘，請停留在這個畫面。"
+          }
+        }
+      }
+    },
+    "recordOneDay" : {
+      "comment" : "Switch",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄 24 小時"
+          }
+        }
+      }
+    },
+    "recordUntil" : {
+      "comment" : "Label of the end time",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記錄到"
+          }
+        }
+      }
+    },
+    "restarts" : {
+      "comment" : "Label of how often the workout session was restarted",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新啟動"
+          }
+        }
+      }
+    },
+    "samples" : {
+      "comment" : "Label of the number of heart rate samples",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心率筆數"
+          }
+        }
+      }
+    },
+    "samplesDuringBeat" : {
+      "comment" : "Label of the number of heart rate samples that arrived while haptics played",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "期間心率筆數"
+          }
+        }
+      }
+    },
+    "saveWorkout" : {
+      "comment" : "Button after stopping a workout",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存體能訓練"
+          }
+        }
+      }
+    },
+    "seconds" : {
+      "comment" : "A duration in seconds",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%(value)@ 秒"
+          }
+        }
+      }
+    },
+    "sendingLog" : {
+      "comment" : "State of the transfer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送中…"
+          }
+        }
+      }
+    },
+    "sendLog" : {
+      "comment" : "Button on the watch",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳到 iPhone"
+          }
+        }
+      }
+    },
+    "sendToWatch" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳到手錶"
+          }
+        }
+      }
+    },
+    "sessionSection" : {
+      "comment" : "Header of the switches for the two kinds of background sessions",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放下手腕時繼續執行"
+          }
+        }
+      }
+    },
+    "sinceLastSample" : {
+      "comment" : "Label of the time since the last sample",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "距離上次"
+          }
+        }
+      }
+    },
+    "singleHapticSection" : {
+      "comment" : "Header of the list with all haptic types",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "單次播放"
+          }
+        }
+      }
+    },
+    "startBeat" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始打拍子"
+          }
+        }
+      }
+    },
+    "startLockedTest" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始測試"
+          }
+        }
+      }
+    },
+    "startPolling" : {
+      "comment" : "Button that repeats a request 20 times",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始 20 次"
+          }
+        }
+      }
+    },
+    "startStream" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始接收"
+          }
+        }
+      }
+    },
+    "startTenMinutes" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始量測 10 分鐘"
+          }
+        }
+      }
+    },
+    "stop" : {
+      "comment" : "Button that stops a running measurement",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止"
+          }
+        }
+      }
+    },
+    "stopBeat" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止打拍子"
+          }
+        }
+      }
+    },
+    "streamPath" : {
+      "comment" : "Label of a path",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分段回應"
+          }
+        }
+      }
+    },
+    "streamSection" : {
+      "comment" : "Header, a response that arrives in pieces",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分段回應"
+          }
+        }
+      }
+    },
+    "testNotification" : {
+      "comment" : "Button",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 秒後傳送測試通知"
+          }
+        }
+      }
+    },
+    "testNotificationBody" : {
+      "comment" : "Text of a local test notification",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下面的按鈕，看看會不會震動。"
+          }
+        }
+      }
+    },
+    "testNotificationHint" : {
+      "comment" : "Explains the test",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放下手腕等通知出現，再按通知裡的「播放震動」。"
+          }
+        }
+      }
+    },
+    "testNotificationTitle" : {
+      "comment" : "Title of a local test notification",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測試通知"
+          }
+        }
+      }
+    },
+    "title" : {
+      "comment" : "Title of the developer tool that measures what documentation cannot answer",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "真機探針"
+          }
+        }
+      }
+    },
+    "tokenAlert" : {
+      "comment" : "Kind of push token",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知"
+          }
+        }
+      }
+    },
+    "tokenLocation" : {
+      "comment" : "Kind of push token",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "位置"
+          }
+        }
+      }
+    },
+    "tokenMissing" : {
+      "comment" : "No push token yet",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未取得"
+          }
+        }
+      }
+    },
+    "tokensHint" : {
+      "comment" : "Explains push tokens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "權杖只用來測試推播，不會寫進紀錄。請不要公開貼出來。"
+          }
+        }
+      }
+    },
+    "tokensTitle" : {
+      "comment" : "Title of the list of push tokens",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "推播權杖"
+          }
+        }
+      }
+    },
+    "tokenWidgets" : {
+      "comment" : "Kind of push token",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小工具"
+          }
+        }
+      }
+    },
+    "typeDaylight" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日照時間"
+          }
+        }
+      }
+    },
+    "typeExercise" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "運動時間"
+          }
+        }
+      }
+    },
+    "typeHeartRate" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心率"
+          }
+        }
+      }
+    },
+    "typeMove" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "活動熱量"
+          }
+        }
+      }
+    },
+    "typeNoise" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "環境音量"
+          }
+        }
+      }
+    },
+    "typeOxygen" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "血氧"
+          }
+        }
+      }
+    },
+    "typeRespiratoryRate" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呼吸速率"
+          }
+        }
+      }
+    },
+    "typeRestingHeartRate" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "靜止心率"
+          }
+        }
+      }
+    },
+    "typeSleep" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "睡眠"
+          }
+        }
+      }
+    },
+    "typeStand" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "站立時數"
+          }
+        }
+      }
+    },
+    "typeSteps" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步數"
+          }
+        }
+      }
+    },
+    "typeVariabilityRmssd" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心率變異（RMSSD）"
+          }
+        }
+      }
+    },
+    "typeVariabilitySdnn" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心率變異（SDNN）"
+          }
+        }
+      }
+    },
+    "typeWristTemperature" : {
+      "comment" : "Health data type",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "睡眠手腕溫度"
+          }
+        }
+      }
+    },
+    "unlocked" : {
+      "comment" : "State of the iPhone",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未鎖定"
+          }
+        }
+      }
+    },
+    "verdictFelt" : {
+      "comment" : "Answer of the tester",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有震動"
+          }
+        }
+      }
+    },
+    "verdictNotFelt" : {
+      "comment" : "Answer of the tester",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有震動"
+          }
+        }
+      }
+    },
+    "verdictSection" : {
+      "comment" : "Header above two buttons with the answers",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放下手腕後有感覺嗎？"
+          }
+        }
+      }
+    },
+    "wakesHint" : {
+      "comment" : "Explains a requirement of watchOS",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "錶面上要有 Couple 的複雜功能，系統才會在背景喚醒 App。"
+          }
+        }
+      }
+    },
+    "wakesTitle" : {
+      "comment" : "Measurement: background launches",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "背景喚醒"
+          }
+        }
+      }
+    },
+    "watchMeasuresHint" : {
+      "comment" : "Explains where to find the other measurements",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "心率、震動、網路和背景喚醒要在手錶上的「真機探針」量測。"
+          }
+        }
+      }
+    },
+    "workoutSession" : {
+      "comment" : "Switch that starts a workout session",
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "體能訓練"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

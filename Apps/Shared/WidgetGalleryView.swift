@@ -23,17 +23,19 @@ struct WidgetGalleryView: View {
                         .background(.background, in: .rect(cornerRadius: 24))
                 }
                 #endif
-                GalleryItem(title: .galleryCircular) {
-                    PartnerCircularView(snapshot: snapshot)
-                        .background(.quaternary)
-                        .frame(width: 50, height: 50)
-                        .clipShape(.circle)
+                HStack(alignment: .top, spacing: 24) {
+                    GalleryItem(title: .galleryCircular) {
+                        PartnerCircularView(snapshot: snapshot)
+                            .frame(width: 58, height: 58)
+                            .background(.quaternary)
+                            .clipShape(.circle)
+                    }
+                    #if os(watchOS)
+                    GalleryItem(title: .galleryCorner) {
+                        PartnerCornerView(snapshot: snapshot)
+                    }
+                    #endif
                 }
-                #if os(watchOS)
-                GalleryItem(title: .galleryCorner) {
-                    PartnerCornerView(snapshot: snapshot)
-                }
-                #endif
                 GalleryItem(title: .galleryRectangular) {
                     PartnerRectangularView(snapshot: snapshot)
                         .frame(width: 164, height: 70)

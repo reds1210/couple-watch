@@ -5,30 +5,33 @@ struct WatchHomeView: View {
     private let snapshot = PartnerSnapshot.sample()
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 8) {
-                    PartnerPulse(snapshot: snapshot)
-                    Label {
-                        Text(snapshot.mood.name)
-                    } icon: {
-                        Image(systemName: snapshot.mood.symbol)
-                            .foregroundStyle(.green)
-                    }
-                    .font(.footnote)
-                    Text(.sampleDataNotice)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                    NavigationLink {
-                        WidgetGalleryView()
-                    } label: {
-                        Label(.galleryTitle, systemImage: "square.grid.2x2")
-                    }
+        ScrollView {
+            VStack(spacing: 8) {
+                PartnerPulse(snapshot: snapshot)
+                Label {
+                    Text(snapshot.mood.name)
+                } icon: {
+                    Image(systemName: snapshot.mood.symbol)
+                        .foregroundStyle(.green)
+                }
+                .font(.footnote)
+                Text(.sampleDataNotice)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                NavigationLink {
+                    WidgetGalleryView()
+                } label: {
+                    Label(.galleryTitle, systemImage: "square.grid.2x2")
+                }
+                NavigationLink {
+                    WatchProbeView(probe: .shared)
+                } label: {
+                    Label(.Probe.title, systemImage: "stethoscope")
                 }
             }
-            .navigationTitle(Text(.Widgets.partnerName))
         }
+        .navigationTitle(Text(.Widgets.partnerName))
     }
 }
 

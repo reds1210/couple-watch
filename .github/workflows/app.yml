@@ -4,7 +4,7 @@ on:
   push:
     paths:
       - "project.yml"
-      - "project-signing.yml"
+      - "project-*.yml"
       - "Apps/**"
       - "Extensions/**"
       - "Packages/CoupleCore/**"
@@ -23,8 +23,11 @@ concurrency:
 env:
   # The image selects Xcode 27.1 by default.
   DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
-  WATCH_SCREENS: home widgets
-  PHONE_SCREENS: home widgets
+  # "-end" shows the end of a screen that is longer than the display.
+  WATCH_SCREENS: >-
+    home widgets widgets-end notification probe probe-end probe-heart probe-heart-end probe-haptics probe-haptics-end
+    probe-network probe-network-end probe-wakes probe-health probe-health-end probe-push probe-log
+  PHONE_SCREENS: home widgets probe probe-log probe-tokens probe-location probe-locked probe-network
 
 jobs:
   simulator:
@@ -75,6 +78,8 @@ jobs:
         run: scripts/build.sh device
       - name: Check the bundle layout
         run: scripts/check-bundle.sh build/DerivedData/Build/Products/Release-iphoneos/Couple.app
+      - name: Test CoupleKit
+        run: swift test --package-path Packages/CoupleKit
       - name: Upload logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

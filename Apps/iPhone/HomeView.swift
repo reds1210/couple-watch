@@ -18,6 +18,11 @@ struct HomeView: View {
                     } label: {
                         Label(.galleryTitle, systemImage: "square.grid.2x2")
                     }
+                    NavigationLink {
+                        PhoneProbeView(probe: .shared)
+                    } label: {
+                        Label(.Probe.title, systemImage: "stethoscope")
+                    }
                 }
             }
             .navigationTitle(Text(.homeTitle))

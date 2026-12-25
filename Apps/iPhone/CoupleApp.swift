@@ -3,12 +3,13 @@ import SwiftUI
 
 @main
 struct CoupleApp: App {
+    @UIApplicationDelegateAdaptor private var delegate: PhoneAppDelegate
     private let options = LaunchOptions.current
 
     var body: some Scene {
         WindowGroup {
             if options.isDemo {
-                PhoneDemoView(screen: options.screen ?? "home")
+                PhoneDemoView(request: options.screen ?? "home")
             } else {
                 HomeView()
             }
@@ -18,17 +19,27 @@ struct CoupleApp: App {
 
 /// Opens one screen directly, for screenshots.
 private struct PhoneDemoView: View {
-    let screen: String
+    let request: String
+    private let probe = PhoneProbe.shared
 
     var body: some View {
-        DemoScreenHost(name: screen) {
+        DemoScreenHost(request: request) { screen in
             switch screen {
             case "home":
                 HomeView()
-            case "widgets":
-                NavigationStack { WidgetGalleryView() }
             default:
-                UnknownScreenView(name: screen)
+                NavigationStack {
+                    switch screen {
+                    case "widgets": WidgetGalleryView()
+                    case "probe": PhoneProbeView(probe: probe)
+                    case "probe-log": ProbeLogView(link: probe.link, sample: .sampleProbeLog)
+                    case "probe-tokens": PushTokensView(probe: probe)
+                    case "probe-location": LocationPushView(probe: probe)
+                    case "probe-locked": LockedHealthView(lockedHealth: probe.lockedHealth)
+                    case "probe-network": NetworkSettingsView(link: probe.link)
+                    default: UnknownScreenView(name: screen)
+                    }
+                }
             }
         }
     }
