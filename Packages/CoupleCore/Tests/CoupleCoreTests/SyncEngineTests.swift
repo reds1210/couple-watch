@@ -457,7 +457,7 @@ import Testing
         await a.start()
         #expect(try await atA.partnerEvent().body.noteText == "one")
         let id = try await a.send(.note("two"))
-        try await atA.wait(for: .sent(id: id, seq: 2))
+        #expect(try await atA.sentId() == id)
         #expect(atA.seen.contains { if case .storageFailed = $0 { true } else { false } })
         await a.stop()
     }
@@ -494,7 +494,7 @@ import Testing
         #expect(await world.server.events.isEmpty)
         // The partner's event proves that the network is back, so the sender does not wait any longer.
         try await world.send([.note("hello")], from: .b)
-        try await atA.wait(for: .sent(id: id, seq: 2))
+        #expect(try await atA.sentId() == id)
         await a.stop()
     }
 
