@@ -275,7 +275,7 @@ import Testing
             Issue.record("Wrong order or kind")
             return
         }
-        #expect((first.body, first.rev, first.at) == (mood, 4, 7))
+        #expect(first.body == mood && first.rev == 4 && first.at == 7)
         #expect(second.body == profile)
         #expect(third.slot == .location && third.body == nil)
         #expect(reader.position.stateRev == 9)
@@ -338,9 +338,11 @@ import Testing
         outbox.insert(new)
         #expect(outbox.items.map(\.order) == [3, 2])
         // The answer for the old version arrives late and must not remove the new one.
-        #expect(!outbox.remove(old))
+        var isRemoved = outbox.remove(old)
+        #expect(!isRemoved)
         #expect(outbox.contains(new))
-        #expect(outbox.remove(new))
+        isRemoved = outbox.remove(new)
+        #expect(isRemoved)
         #expect(!outbox.contains(new))
     }
 

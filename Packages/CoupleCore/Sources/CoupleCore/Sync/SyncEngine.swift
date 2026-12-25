@@ -648,6 +648,8 @@ public actor SyncEngine {
             await write { try await store.removeAll() }
         }
         await write(change)
+        // The pair was deleted while this was being written. Nothing may stay behind.
+        if isUnpaired { await write { try await store.removeAll() } }
     }
 
     private func write(_ change: () async throws -> Void) async {

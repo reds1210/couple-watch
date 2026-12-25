@@ -80,8 +80,22 @@ struct Listener {
         try await next { if case .partnerState(let state) = $0 { state } else { nil } }
     }
 
+    mutating func ownState() async throws -> ReceivedState {
+        try await next { if case .ownState(let state) = $0 { state } else { nil } }
+    }
+
     mutating func receipt() async throws -> Receipt {
         try await next { if case .receipt(let receipt) = $0 { receipt } else { nil } }
+    }
+
+    /// The id of the next event that has reached the server.
+    mutating func sentId() async throws -> String {
+        try await next { if case .sent(let id, _) = $0 { id } else { nil } }
+    }
+
+    /// Reads until a request has failed.
+    mutating func offline() async throws {
+        try await next { if case .status(.offline(let time)) = $0 { time } else { nil } }
     }
 
     /// The events and states among everything that was read, without the changes of the connection.
