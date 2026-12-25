@@ -897,7 +897,8 @@ public actor SyncEngine {
 
     /// Rests until `update(keys:)` brings the key of this epoch or a later one.
     private func requireKey(_ epoch: Int) {
-        missingEpoch = max(missingEpoch ?? 0, epoch)
+        let epoch = max(missingEpoch ?? 0, epoch)
+        missingEpoch = epoch
         cancelRunners()
         if isRunning { setStatus(.needsKey(epoch: epoch)) }
     }

@@ -683,6 +683,26 @@ import Testing
         await a.stop()
     }
 
+    /// Two pairings were missed. A late refusal only tells about the first of them.
+    @Test func theNewestMissingKeyCounts() async throws {
+        let world = World()
+        let a = world.engine(.a)
+        var atA = await Listener(a)
+        await world.server.fail("POST /v1/events", .delayed)
+        try await a.send(.note("on its way"))
+        async let unsent = a.flush()
+        await world.server.waitUntil { !$0.requests("POST /v1/events").isEmpty }
+        await world.server.beginEpoch(3)
+        try await world.send([.note("newest key")], from: .b, keys: Fixture.keys(epoch: 3))
+        await world.server.fail("POST /v1/events", .delayed)
+        await a.start()
+        try await atA.wait(for: .status(.needsKey(epoch: 3)))
+        await world.server.release()
+        #expect(await unsent == 1)
+        #expect(await a.status == .needsKey(epoch: 3))
+        await a.stop()
+    }
+
     /// A lost answer, and then a new pairing: the event is there already, whatever its epoch is.
     @Test func anEventThatHasArrivedNeedsNoNewKey() async throws {
         let world = World()
