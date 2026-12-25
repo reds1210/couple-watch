@@ -42,9 +42,10 @@ private func json(_ value: some Encodable) throws -> String {
     }
 
     @Test func identifiers() {
-        #expect(WireID.uuid() != WireID.uuid())
-        #expect(WireID.uuid() == WireID.uuid().lowercased())
-        #expect(UUID(uuidString: WireID.uuid()) != nil)
+        let id = WireID.uuid()
+        #expect(id != WireID.uuid())
+        #expect(id == id.lowercased())
+        #expect(UUID(uuidString: id) != nil)
         #expect(WireID.isSixteenBytes(WireID.session()))
         #expect(!WireID.isSixteenBytes(WireID.session() + "A"))
         #expect(WireID.coupleId(ofInvite: Fixture.inviteId) == Fixture.coupleId)
